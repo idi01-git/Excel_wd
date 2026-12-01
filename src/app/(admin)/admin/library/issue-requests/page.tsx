@@ -502,10 +502,10 @@ export default function StunningAdminLoansPage() {
               <motion.div
                 initial={{ x: '100%', opacity: 0.5 }} animate={{ x: 0, opacity: 1 }} exit={{ x: '100%', opacity: 0 }}
                 transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                className="fixed right-0 top-0 bottom-0 w-full max-w-lg bg-white dark:bg-neutral-950 border-l border-gray-200 dark:border-neutral-800 shadow-2xl z-50 flex flex-col"
+                className="fixed right-0 top-0 bottom-0 h-screen max-h-screen w-full max-w-lg bg-white dark:bg-neutral-950 border-l border-gray-200 dark:border-neutral-800 shadow-2xl z-50 flex flex-col overflow-hidden"
               >
                 {/* Drawer Header */}
-                <div className="px-8 py-8 border-b border-gray-100 dark:border-neutral-800 flex items-center justify-between bg-gradient-to-br from-white to-gray-50/50 dark:from-neutral-900 dark:to-neutral-950 relative overflow-hidden">
+                <div className="shrink-0 px-8 py-7 border-b border-gray-100 dark:border-neutral-800 flex items-center justify-between bg-gradient-to-br from-white to-gray-50/50 dark:from-neutral-900 dark:to-neutral-950 relative overflow-hidden">
                   <div className="absolute top-0 right-0 w-64 h-64 bg-violet-50 dark:bg-cyan-900/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 opacity-60"></div>
                   <h3 className="font-serif text-2xl text-black dark:text-white font-bold flex items-center gap-3 relative z-10">
                     <div className="w-10 h-10 rounded-xl bg-white dark:bg-neutral-800 shadow-sm border border-gray-100 dark:border-neutral-700 flex items-center justify-center">
@@ -522,7 +522,7 @@ export default function StunningAdminLoansPage() {
                 </div>
 
                 {/* Drawer Content */}
-                <div className="p-8 overflow-y-auto flex-1 custom-scrollbar bg-gray-50/30 dark:bg-neutral-950">
+                <div className="p-8 overflow-y-auto overflow-x-hidden flex-1 min-h-0 custom-scrollbar overscroll-contain bg-gray-50/30 dark:bg-neutral-950 touch-pan-y">
                   {drawerLoading ? (
                     <div className="h-full flex flex-col items-center justify-center gap-4 text-gray-400">
                       <Loader2 className="w-10 h-10 animate-spin" />
@@ -851,6 +851,11 @@ export default function StunningAdminLoansPage() {
         </AnimatePresence>
         
         <style dangerouslySetInnerHTML={{__html: `
+          .custom-scrollbar {
+            scrollbar-width: thin;
+            scrollbar-color: rgba(156, 163, 175, 0.3) transparent;
+            -webkit-overflow-scrolling: touch;
+          }
           .custom-scrollbar::-webkit-scrollbar { width: 6px; }
           .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
           .custom-scrollbar::-webkit-scrollbar-thumb { background-color: rgba(156, 163, 175, 0.3); border-radius: 20px; }

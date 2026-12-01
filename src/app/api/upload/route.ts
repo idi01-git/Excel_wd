@@ -43,6 +43,7 @@ const FOLDER_PERMISSIONS: Record<string, Permission> = {
   'shelf-covers': 'MANAGE_SHELF_LIBRARY',
   achievements: 'MANAGE_ACHIEVEMENTS',
   'homepage-cards': 'MANAGE_HOMEPAGE_CMS',
+  'homepage-events': 'MANAGE_HOMEPAGE_CMS',
 };
 
 cloudinary.config({

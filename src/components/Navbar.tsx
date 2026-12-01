@@ -25,6 +25,7 @@ import {
   LogOutIcon,
   ChevronRight,
   ArrowLeft,
+  CalendarCheck,
   type LucideIcon,
 } from 'lucide-react';
 import NotificationBell from '@/components/navigation/NotificationBell';
@@ -411,6 +412,7 @@ export default function Navbar() {
   ];
 
   const communityItems: NavSubItem[] = [
+    { label: 'Activities', href: '/activities', icon: CalendarCheck },
     { label: 'Members', href: '/community/members', icon: UsersIcon },
     { label: 'Alumni', href: '/community/alumni', icon: GraduationCapIcon },
     { label: 'Gallery', href: '/community/gallery', icon: ImageIcon },
@@ -453,7 +455,7 @@ export default function Navbar() {
     {
       num: '04',
       title: 'Community',
-      subtitle: 'Members, Alumni, Library & Gallery',
+      subtitle: 'Activities, Members, Alumni, Library & Gallery',
       hasSubmenu: true as const,
       submenuKey: 'community' as const,
       items: communityItems,
@@ -579,7 +581,7 @@ export default function Navbar() {
                   id="community"
                   label="Community"
                   items={communityItems}
-                  active={pathname.startsWith('/community')}
+                  active={pathname.startsWith('/community') || isActive('/activities')}
                   hoveredNav={hoveredNav}
                   setHoveredNav={setHoveredNav}
                 />

@@ -99,6 +99,20 @@ export async function PATCH(
       );
     }
 
+    // Mark pending review notifications for this publication as read for all approvers
+    try {
+      await db.notification.updateMany({
+        where: {
+          entityType: 'PUBLICATION',
+          entityId: id,
+          type: 'SUBMISSION_PENDING' as any,
+        },
+        data: { isRead: true },
+      });
+    } catch (clearErr) {
+      console.error('Failed to clear pending review notifications:', clearErr);
+    }
+
     revalidatePublicContent('publications');
     if (updatedPub.slug) revalidatePath('/publications/' + updatedPub.slug);
     return NextResponse.json({ success: true, publication: updatedPub });

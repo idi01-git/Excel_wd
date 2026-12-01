@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requirePermission } from '@/lib/api-auth';
 import { recordAuditEvent } from '@/lib/audit';
+import { sortAlumni } from '@/lib/alumni-sort';
 
 function cleanUserId(value: unknown) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
@@ -33,7 +34,7 @@ export async function GET() {
       include: { user: { select: { id: true, name: true, username: true, role: true } } },
       orderBy: [{ batch: 'desc' }, { name: 'asc' }],
     });
-    return NextResponse.json({ success: true, alumni });
+    return NextResponse.json({ success: true, alumni: sortAlumni(alumni) });
   } catch (error: unknown) {
     console.error('Admin fetch alumni error:', error);
     return NextResponse.json({ error: 'Failed to retrieve alumni directory' }, { status: 500 });

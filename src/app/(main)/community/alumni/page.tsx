@@ -19,6 +19,7 @@ import {
   Globe,
 } from 'lucide-react';
 import { getOptimizedAvatarUrl, getAlumniAvatarUrl } from '@/lib/image-optimization';
+import { sortAlumni, parseBatchYear } from '@/lib/alumni-sort';
 
 // ─── Universal Social Media Icon Renderer ──────────────────────────────────
 export function SocialIcon({
@@ -497,7 +498,7 @@ export default function AlumniDirectoryPage() {
         const res = await fetch('/api/community/alumni');
         const data = await res.json();
         if (data.success && isMounted) {
-          setAlumni(data.alumni || []);
+          setAlumni(sortAlumni(data.alumni || []));
         }
       } catch (error) {
         console.error('Failed to load alumni:', error);
@@ -533,22 +534,31 @@ export default function AlumniDirectoryPage() {
     };
   }, [activeId]);
 
-  // Get unique batches for filtering
-  const batches = ['All', ...Array.from(new Set(alumni.map((a) => a.batch)))].sort((a, b) =>
-    b.localeCompare(a)
-  );
-
-  // Filter alumni
-  const filteredAlumni = alumni.filter((alum) => {
-    const matchesSearch =
-      alum.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      alum.batch.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      alum.currentPosition?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      alum.excelsiorPosition?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      alum.branch.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesBatch = selectedBatch === 'All' || alum.batch === selectedBatch;
-    return matchesSearch && matchesBatch;
+  // Get unique batches for filtering (latest batch first, 'All' at top)
+  const uniqueBatches = Array.from(
+    new Set(alumni.map((a) => a.batch).filter(Boolean))
+  ).sort((a, b) => {
+    const { endYear: endA, startYear: startA } = parseBatchYear(a);
+    const { endYear: endB, startYear: startB } = parseBatchYear(b);
+    if (endA !== endB) return endB - endA;
+    if (startA !== startB) return startB - startA;
+    return b.localeCompare(a);
   });
+  const batches = ['All', ...uniqueBatches];
+
+  // Filter & sort alumni (latest batch first, coordinator first, then A-Z)
+  const filteredAlumni = sortAlumni(
+    alumni.filter((alum) => {
+      const matchesSearch =
+        alum.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        alum.batch.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        alum.currentPosition?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        alum.excelsiorPosition?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        alum.branch.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesBatch = selectedBatch === 'All' || alum.batch === selectedBatch;
+      return matchesSearch && matchesBatch;
+    })
+  );
 
   const totalPages = Math.ceil(filteredAlumni.length / ITEMS_PER_PAGE);
   const paginatedAlumni = filteredAlumni.slice(

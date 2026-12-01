@@ -37,8 +37,11 @@ export default async function RootPage() {
       heroCards = cards;
     }
 
-    let events = (settings['home.eventsStrip'] as any)?.items;
-    if (!Array.isArray(events) || events.length === 0) {
+    const configuredStrip = settings['home.eventsStrip'] as { items?: any[] } | undefined;
+    let events = configuredStrip?.items;
+
+    // Only fallback to DB events if the admin has never saved an event strip setting
+    if (configuredStrip === undefined) {
       const dbEvents = await db.event
         .findMany({
           where: { status: { not: 'CANCELLED' } },
@@ -53,22 +56,26 @@ export default async function RootPage() {
           kind: e.isCompetition ? 'Competition' : 'Event',
           date: new Date(e.date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
           venue: e.venue,
-          image: e.coverImage || e.posterImage || '',
+          image: e.coverImage || e.posterImage || null,
           href: `/events/${e.slug}`,
+          enabled: true,
         }));
       }
     }
 
     if (Array.isArray(events) && events.length > 0) {
-      eventsItems = events.slice(0, 8).map((item: any, index: number) => ({
-        index: String(index + 1).padStart(2, '0'),
-        title: item.title,
-        kind: item.kind,
-        date: item.date,
-        venue: item.venue,
-        image: item.image,
-        href: item.href || '/events',
-      }));
+      eventsItems = events
+        .filter((item: any) => item && item.enabled !== false)
+        .slice(0, 12)
+        .map((item: any, index: number) => ({
+          index: String(index + 1).padStart(2, '0'),
+          title: item.title,
+          kind: item.kind,
+          date: item.date,
+          venue: item.venue,
+          image: item.image && typeof item.image === 'string' && item.image.trim() !== '' ? item.image.trim() : null,
+          href: item.href || '/events',
+        }));
     } else {
       eventsItems = [];
     }

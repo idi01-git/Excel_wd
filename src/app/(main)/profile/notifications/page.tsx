@@ -121,6 +121,8 @@ export default function NotificationsPage() {
         return `${actorName} replied to your comment`;
       case 'MENTION':
         return `${actorName} mentioned you in a comment`;
+      case 'SUBMISSION_PENDING':
+        return n.message || (name ? `${actorName} submitted "${name}" for review` : `${actorName} submitted a piece for review`);
       case 'SUBMISSION_APPROVED':
         return name ? `"${name}" was approved and published!` : `Your publication has been approved and published.`;
       case 'SUBMISSION_REJECTED':

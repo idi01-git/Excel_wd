@@ -10,7 +10,7 @@ type Key = (typeof KEYS)[number];
 function valid(key: Key, value: unknown) {
   if (!value || typeof value !== 'object') return false;
   const record = value as Record<string, unknown>;
-  if (key === 'home.eventsStrip') return Array.isArray(record.items) && record.items.length <= 8;
+  if (key === 'home.eventsStrip') return Array.isArray(record.items) && record.items.length <= 16;
   if (key === 'home.testimonials') return ['RANDOM', 'CURATED'].includes(String(record.mode)) && Array.isArray(record.pinnedIds) && record.pinnedIds.length <= 4;
   if (key === 'home.heroCards') return Array.isArray(record.cards) && record.cards.length <= 24;
   return Array.isArray(record.groups) && Array.isArray(record.socials);

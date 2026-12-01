@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { isStaff } from '@/lib/rbac';
+import { sortAlumni } from '@/lib/alumni-sort';
 
 export async function GET() {
   try {
@@ -76,7 +77,7 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json({ success: true, alumni: sanitizedAlumni });
+    return NextResponse.json({ success: true, alumni: sortAlumni(sanitizedAlumni) });
   } catch (error: any) {
     console.error('Fetch alumni profiles error:', error);
     return NextResponse.json(

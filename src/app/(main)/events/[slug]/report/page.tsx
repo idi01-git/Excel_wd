@@ -2,7 +2,7 @@
 'use client';
 
 import { useParams, useRouter } from 'next/navigation';
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 
 interface ReportDetail {
@@ -86,19 +86,21 @@ function renderTipTapJSON(node: any, index: number = 0): React.ReactNode {
 
       // Apply marks (bold, italic, strike, underline, link)
       if (node.marks && Array.isArray(node.marks)) {
-        for (const mark of node.marks) {
+        for (let m = 0; m < node.marks.length; m++) {
+          const mark = node.marks[m];
+          const markKey = `${index}-${mark.type}-${m}`;
           if (mark.type === 'bold') {
-            element = <strong key={mark.type}>{element}</strong>;
+            element = <strong key={markKey}>{element}</strong>;
           } else if (mark.type === 'italic') {
-            element = <em key={mark.type}>{element}</em>;
+            element = <em key={markKey}>{element}</em>;
           } else if (mark.type === 'strike') {
-            element = <s key={mark.type}>{element}</s>;
+            element = <s key={markKey}>{element}</s>;
           } else if (mark.type === 'underline') {
-            element = <u key={mark.type}>{element}</u>;
+            element = <u key={markKey}>{element}</u>;
           } else if (mark.type === 'link') {
             element = (
               <a
-                key={mark.type}
+                key={markKey}
                 href={mark.attrs?.href}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -110,7 +112,7 @@ function renderTipTapJSON(node: any, index: number = 0): React.ReactNode {
           }
         }
       }
-      return element;
+      return <React.Fragment key={index}>{element}</React.Fragment>;
 
     default:
       return null;

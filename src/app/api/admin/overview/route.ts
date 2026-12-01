@@ -31,6 +31,7 @@ export async function GET() {
       totalAchievementsCount,
       totalAlumniCount,
       pendingSubmissionsCount,
+      totalActivitiesCount,
     ] = await Promise.all([
       db.user.count({ where: { verificationStatus: 'PENDING' } }),
       db.user.count(),
@@ -44,6 +45,7 @@ export async function GET() {
       db.achievement.count(),
       db.alumniProfile.count(),
       db.publication.count({ where: { status: 'PENDING' } }),
+      db.activity.count(),
     ]);
 
     return NextResponse.json({
@@ -53,6 +55,7 @@ export async function GET() {
         totalUsers: totalUsersCount,
         totalEvents: totalEventsCount,
         upcomingEvents: upcomingEventsCount,
+        totalActivities: totalActivitiesCount,
         totalMembers: totalMembersCount,
         totalLibraryBooks: totalLibraryBooksCount,
         pendingBookIssues: pendingBookIssuesCount,

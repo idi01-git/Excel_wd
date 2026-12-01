@@ -8,7 +8,18 @@ export async function GET() {
 
   const [events, publications, books, libraryBooks, alumni] = await Promise.all([
     db.event.findMany({
-      select: { id: true, title: true, date: true, venue: true, posterImage: true, slug: true },
+      select: {
+        id: true,
+        title: true,
+        date: true,
+        time: true,
+        venue: true,
+        posterImage: true,
+        coverImage: true,
+        slug: true,
+        isCompetition: true,
+        status: true,
+      },
       orderBy: { date: 'desc' },
     }),
     db.publication.findMany({

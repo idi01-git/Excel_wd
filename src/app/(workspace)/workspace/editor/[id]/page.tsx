@@ -595,7 +595,7 @@ export default function WorkspaceEditorPage() {
         <div className="flex items-center gap-2.5 sm:gap-4 md:gap-6 min-w-0">
           <Link href="/workspace" className="inline-flex">
             <motion.div
-              whileHover={{ x: -4, scale: 1.03, backgroundColor: "var(--tw-bg-opacity, 0.05)" }}
+              whileHover={{ x: -4, scale: 1.03 }}
               whileTap={{ scale: 0.95 }}
               transition={{ type: "spring", stiffness: 500, damping: 30 }}
               className="text-xs sm:text-sm font-bold text-gray-500 hover:text-black dark:hover:text-white transition-colors flex items-center gap-1.5 shrink-0 px-2.5 py-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 cursor-pointer"

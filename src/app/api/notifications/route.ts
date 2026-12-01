@@ -82,15 +82,19 @@ export async function GET(req: Request) {
           } else if (n.entityType === 'PUBLICATION') {
             const pub = await db.publication.findUnique({
               where: { id: n.entityId },
-              select: { slug: true, title: true }
+              select: { id: true, slug: true, title: true }
             });
             if (pub) {
-              if (n.type === 'SUBMISSION_REJECTED') {
+              if (n.type === 'SUBMISSION_PENDING') {
+                targetUrl = `/moderator/pending/${pub.id}`;
+              } else if (n.type === 'SUBMISSION_REJECTED') {
                 targetUrl = `/workspace`;
               } else {
                 targetUrl = `/publications/${pub.slug}`;
               }
               entityName = pub.title;
+            } else if (n.type === 'SUBMISSION_PENDING') {
+              targetUrl = `/moderator/pending`;
             }
           } else if (n.entityType === 'COMMENT') {
             const comment = await db.comment.findUnique({

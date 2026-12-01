@@ -48,11 +48,11 @@ export function OptimizedImage({
   const [isLoaded, setIsLoaded] = useState(false);
   const [hasError, setHasError] = useState(false);
 
-  if (!src && !fallbackSrc) {
+  const activeSrc = hasError && fallbackSrc ? fallbackSrc : (src || fallbackSrc || null);
+
+  if (!activeSrc || (typeof activeSrc === 'string' && activeSrc.trim() === '')) {
     return null;
   }
-
-  const activeSrc = hasError && fallbackSrc ? fallbackSrc : (src || fallbackSrc || '');
 
   // Determine optimized source URL and responsive srcset props based on preset or explicit dimensions
   let resolvedSrc = activeSrc;

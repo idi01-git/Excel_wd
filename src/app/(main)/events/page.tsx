@@ -1,10 +1,10 @@
 // src/app/(main)/events/page.tsx
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowUpRight, ArrowLeft, CalendarPlus } from 'lucide-react';
+import { ArrowUpRight, ArrowLeft, CalendarPlus, ChevronLeft, ChevronRight } from 'lucide-react';
 import { getOptimizedCardUrl } from '@/lib/image-optimization';
 
 interface EventItem {
@@ -27,15 +27,21 @@ interface EventItem {
 export default function EventsHubPage() {
   const [events, setEvents] = useState<EventItem[]>([]);
   const [activeTab, setActiveTab] = useState<'upcoming' | 'past'>('upcoming');
+  const [page, setPage] = useState<number>(1);
+  const [totalPages, setTotalPages] = useState<number>(1);
+  const [totalCount, setTotalCount] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
+  const listTopRef = useRef<HTMLDivElement>(null);
 
   const fetchEvents = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/events?status=${activeTab}`);
+      const res = await fetch(`/api/events?status=${activeTab}&page=${page}&limit=5`);
       const data = await res.json();
       if (data.success) {
         setEvents(data.events);
+        setTotalPages(data.pagination?.totalPages || 1);
+        setTotalCount(data.pagination?.total || data.events.length);
       }
     } catch (error) {
       console.error('Failed to load events:', error);
@@ -46,7 +52,27 @@ export default function EventsHubPage() {
 
   useEffect(() => {
     fetchEvents();
-  }, [activeTab]);
+  }, [activeTab, page]);
+
+  const handleTabChange = (newTab: 'upcoming' | 'past') => {
+    setActiveTab(newTab);
+    setPage(1);
+  };
+
+  const handlePageChange = (newPage: number) => {
+    if (newPage < 1 || newPage > totalPages) return;
+    setPage(newPage);
+    if (listTopRef.current) {
+      listTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const getPageNumbers = (current: number, max: number) => {
+    if (max <= 7) return Array.from({ length: max }, (_, i) => i + 1);
+    if (current <= 4) return [1, 2, 3, 4, 5, '...', max];
+    if (current >= max - 3) return [1, '...', max - 4, max - 3, max - 2, max - 1, max];
+    return [1, '...', current - 1, current, current + 1, '...', max];
+  };
 
   return (
     <div className="w-full text-slate-900 dark:text-slate-200 font-sans selection:bg-slate-300 dark:selection:bg-slate-700">
@@ -62,9 +88,9 @@ export default function EventsHubPage() {
           >
             <Link 
               href="/" 
-              className="text-[11px] font-bold uppercase tracking-widest text-slate-500 hover:text-slate-900 dark:hover:text-white transition flex items-center gap-2 mb-3 md:mb-6 w-fit"
+              className="text-[11px] font-bold uppercase tracking-widest text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors duration-300 flex items-center gap-2 mb-3 md:mb-6 w-fit group/back"
             >
-              <ArrowLeft className="w-4 h-4" /> <span>Return to Base</span>
+              <ArrowLeft className="w-4 h-4 transform-gpu transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/back:-translate-x-1" /> <span>Return to Base</span>
             </Link>
             <h1 className="font-serif text-5xl md:text-6xl lg:text-7xl font-normal tracking-tight text-slate-900 dark:text-slate-100 leading-none mb-3 md:mb-6">
               Exhibitions & Encounters
@@ -84,8 +110,8 @@ export default function EventsHubPage() {
             {['upcoming', 'past'].map((tab) => (
               <button
                 key={tab}
-                onClick={() => setActiveTab(tab as 'upcoming' | 'past')}
-                className={`flex-1 lg:flex-none text-center lg:text-left relative text-xs font-bold uppercase tracking-[0.2em] transition-colors pb-3 ${
+                onClick={() => handleTabChange(tab as 'upcoming' | 'past')}
+                className={`flex-1 lg:flex-none text-center lg:text-left relative text-xs font-bold uppercase tracking-[0.2em] transition-colors duration-300 pb-3 ${
                   activeTab === tab ? 'text-slate-900 dark:text-white' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
                 }`}
               >
@@ -103,7 +129,7 @@ export default function EventsHubPage() {
       </section>
 
       {/* ── Cinematic List Architecture ── */}
-      <section className="w-full max-w-7xl mx-auto px-6 md:px-12 pb-32 min-h-125">
+      <section ref={listTopRef} className="w-full max-w-7xl mx-auto px-6 md:px-12 pb-32 min-h-125">
         {loading ? (
           <div className="w-full animate-pulse flex flex-col gap-12">
             {[1, 2, 3].map(n => (
@@ -135,19 +161,20 @@ export default function EventsHubPage() {
                     exit={{ opacity: 0, scale: 0.98 }}
                     transition={{ duration: 0.6, delay: index * 0.08, ease: [0.16, 1, 0.3, 1] }}
                     key={event.id}
-                    className="group border-b border-slate-200 dark:border-slate-800 pb-10 mb-10 md:pb-16 md:mb-16 last:border-0 last:mb-0"
+                    className="group border-b border-slate-200 dark:border-slate-800 pb-10 mb-10 md:pb-16 md:mb-16 last:border-0 last:mb-0 transition-colors duration-500"
                   >
                     <Link 
                       href={`/events/${event.slug}`} 
                       className="flex flex-col md:flex-row gap-8 lg:gap-16 items-stretch"
                     >
                       {/* Cinematic Image Crop (Left) */}
-                      <div className="w-full md:w-[35%] lg:w-[30%] h-75 md:h-auto min-h-60 overflow-hidden bg-slate-100 dark:bg-slate-900 relative">
+                      <div className="w-full md:w-[35%] lg:w-[30%] h-75 md:h-auto min-h-60 overflow-hidden bg-slate-100 dark:bg-slate-900 relative border border-slate-200/50 dark:border-slate-800/50 transition-colors duration-500">
                         <img 
                           src={getOptimizedCardUrl(event.posterImage || 'https://images.unsplash.com/photo-1511578314322-379afb476865?w=1200&fit=crop', 800)} 
                           alt={event.title}
-                          className="absolute inset-0 w-full h-full object-cover grayscale opacity-90 group-hover:grayscale-0 group-hover:scale-105 group-hover:opacity-100 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                          className="absolute inset-0 w-full h-full object-cover grayscale contrast-[0.96] opacity-90 group-hover:grayscale-0 group-hover:contrast-100 group-hover:scale-[1.04] group-hover:opacity-100 transform-gpu will-change-transform transition-[transform,filter,opacity] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
                         />
+                        <div className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/5 dark:group-hover:bg-white/5 transition-colors duration-700 pointer-events-none" />
                       </div>
 
                       {/* Clean Typography (Right) */}
@@ -181,10 +208,10 @@ export default function EventsHubPage() {
                         </div>
                         
                         <div className="flex items-start justify-between gap-6 mb-6">
-                          <h2 className="font-serif text-4xl md:text-5xl lg:text-6xl font-normal text-slate-900 dark:text-slate-100 leading-[1.1] group-hover:text-slate-600 dark:group-hover:text-slate-300 transition-colors">
+                          <h2 className="font-serif text-4xl md:text-5xl lg:text-6xl font-normal text-slate-900 dark:text-slate-100 leading-[1.1] group-hover:text-slate-600 dark:group-hover:text-slate-300 transition-colors duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]">
                             {event.title}
                           </h2>
-                          <div className="shrink-0 pt-2 opacity-100 translate-x-0 md:opacity-0 md:-translate-x-4 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]">
+                          <div className="shrink-0 pt-2 opacity-40 md:opacity-30 group-hover:opacity-100 transform-gpu transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-1.5 group-hover:-translate-y-1.5">
                             <ArrowUpRight className="w-6 h-6 md:w-8 md:h-8 text-slate-900 dark:text-white" />
                           </div>
                         </div>
@@ -212,7 +239,7 @@ export default function EventsHubPage() {
                                 e.preventDefault();
                                 window.location.href = `/events/${event.slug}${activeTab === 'past' ? '' : '#register'}`;
                               }}
-                              className="flex-1 md:flex-none flex items-center justify-center px-6 py-2.5 bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 transition-colors font-bold uppercase tracking-widest text-[11px]"
+                              className="flex-1 md:flex-none flex items-center justify-center px-6 py-2.5 bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 active:scale-[0.98] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] font-bold uppercase tracking-widest text-[11px] shadow-xs hover:shadow-sm"
                             >
                               {activeTab === 'past' ? 'View Details' : 'Register'}
                             </button>
@@ -248,7 +275,7 @@ export default function EventsHubPage() {
                                   link.click();
                                   document.body.removeChild(link);
                                 }}
-                                className="flex items-center justify-center w-10 h-10 rounded-full border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
+                                className="flex items-center justify-center w-10 h-10 rounded-full border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white active:scale-95 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
                                 title="Download iCalendar File"
                               >
                                 <CalendarPlus className="w-4 h-4" />
@@ -262,6 +289,58 @@ export default function EventsHubPage() {
                 );
               })}
             </AnimatePresence>
+
+            {/* ── Museum Exhibition Pagination ── */}
+            {totalPages > 1 && (
+              <div className="mt-12 pt-8 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-6 font-sans">
+                <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">
+                  Page {page} of {totalPages} &middot; {totalCount} Events
+                </div>
+                
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => handlePageChange(page - 1)}
+                    disabled={page <= 1 || loading}
+                    className="inline-flex items-center justify-center px-4 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold uppercase tracking-widest text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition cursor-pointer gap-2"
+                  >
+                    <ChevronLeft size={14} />
+                    <span>Prev</span>
+                  </button>
+
+                  <div className="flex items-center gap-1">
+                    {getPageNumbers(page, totalPages).map((p, idx) =>
+                      typeof p === 'number' ? (
+                        <button
+                          key={`page-${p}`}
+                          onClick={() => handlePageChange(p)}
+                          disabled={loading}
+                          className={`h-9 min-w-9 px-2 text-xs font-bold transition cursor-pointer font-mono ${
+                            page === p
+                              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                              : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      ) : (
+                        <span key={`ellipsis-${idx}`} className="px-1 text-xs text-slate-400 select-none">
+                          ...
+                        </span>
+                      )
+                    )}
+                  </div>
+
+                  <button
+                    onClick={() => handlePageChange(page + 1)}
+                    disabled={page >= totalPages || loading}
+                    className="inline-flex items-center justify-center px-4 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold uppercase tracking-widest text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition cursor-pointer gap-2"
+                  >
+                    <span>Next</span>
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
           </motion.div>
         ) : (
           <motion.div 

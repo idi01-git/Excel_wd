@@ -212,6 +212,15 @@ export default function AdminEventsPage() {
 
           <div className="flex items-center gap-2.5">
             <Link
+              href="/admin/cms?tab=events"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#0e0e0e] hover:bg-neutral-100 dark:hover:bg-neutral-850 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white transition-all shadow-xs"
+              title="Select which events appear on the homepage and their hover images"
+            >
+              <Sparkles size={12} className="text-amber-500" />
+              <span>Homepage Strip</span>
+            </Link>
+
+            <Link
               href="/events"
               target="_blank"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#0e0e0e] hover:bg-neutral-100 dark:hover:bg-neutral-850 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white transition-all shadow-xs"
@@ -279,7 +288,7 @@ export default function AdminEventsPage() {
         </div>
 
         {/* Search by title, venue, or slug */}
-        <div className="relative min-w-[240px]">
+        <div className="relative min-w-60">
           <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
           <input
             type="text"

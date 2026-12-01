@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { motion, useMotionValue, useSpring, useTransform, AnimatePresence } from 'motion/react';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, Sparkles } from 'lucide-react';
+import { useSession } from 'next-auth/react';
+import { hasPermission } from '@/lib/rbac';
 import { Eyebrow, RevealWords, FadeUp } from './primitives';
 
 const EVENTS = [
@@ -59,6 +61,8 @@ type HomeEvent = (typeof EVENTS)[number] & { href?: string };
 export default function EventsIndex({ initialEvents }: { initialEvents?: HomeEvent[] }) {
   const [events, setEvents] = useState<HomeEvent[]>(initialEvents || []);
   const [hasLoaded, setHasLoaded] = useState(initialEvents !== undefined);
+  const { data: session } = useSession();
+  const canManageHomepage = hasPermission(session?.user?.role, 'MANAGE_HOMEPAGE_CMS');
 
   useEffect(() => {
     if (initialEvents !== undefined) return;
@@ -68,15 +72,18 @@ export default function EventsIndex({ initialEvents }: { initialEvents?: HomeEve
         const items = data.settings?.['home.eventsStrip']?.items;
         if (Array.isArray(items) && items.length) {
           setEvents(
-            items.slice(0, 8).map((item: any, index: number) => ({
-              index: String(index + 1).padStart(2, '0'),
-              title: item.title,
-              kind: item.kind,
-              date: item.date,
-              venue: item.venue,
-              image: item.image,
-              href: item.href || '/events',
-            }))
+            items
+              .filter((item: any) => item && item.enabled !== false)
+              .slice(0, 12)
+              .map((item: any, index: number) => ({
+                index: String(index + 1).padStart(2, '0'),
+                title: item.title,
+                kind: item.kind,
+                date: item.date,
+                venue: item.venue,
+                image: item.image,
+                href: item.href || '/events',
+              }))
           );
         } else {
           setEvents([]);
@@ -139,16 +146,29 @@ export default function EventsIndex({ initialEvents }: { initialEvents?: HomeEve
                 society convenes to argue, read, and applaud. A ledger of our
                 recent gatherings.
               </p>
-              <Link
-                href="/events"
-                className="group mt-5 inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.22em] text-foreground transition-colors hover:text-muted-foreground"
-              >
-                Full programme
-                <ArrowUpRight
-                  size={14}
-                  className="transform-gpu transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
-                />
-              </Link>
+              <div className="mt-5 flex items-center gap-3 flex-wrap">
+                <Link
+                  href="/events"
+                  className="group inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.22em] text-foreground transition-colors hover:text-muted-foreground"
+                >
+                  Full programme
+                  <ArrowUpRight
+                    size={14}
+                    className="transform-gpu transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                  />
+                </Link>
+
+                {canManageHomepage && (
+                  <Link
+                    href="/admin/cms?tab=events"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 font-mono text-[10px] uppercase tracking-wider transition-colors"
+                    title="Configure which events show on homepage and their hover images"
+                  >
+                    <Sparkles size={11} />
+                    <span>Manage Strip</span>
+                  </Link>
+                )}
+              </div>
             </FadeUp>
           </div>
         </div>
@@ -173,21 +193,30 @@ export default function EventsIndex({ initialEvents }: { initialEvents?: HomeEve
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.88, y: 15 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 25, mass: 0.6 }}
-                  className="relative -ml-[130px] -mt-[190px] h-[380px] w-[260px] overflow-hidden rounded-2xl shadow-2xl shadow-black/40 border border-white/15"
+                  className="relative -ml-32.5 -mt-47.5 h-95 w-65 overflow-hidden rounded-2xl shadow-2xl shadow-black/40 border border-white/15"
                 >
-                  {events.map((event, i) => (
-                    <motion.img
-                      key={event.index}
-                      src={event.image}
-                      alt=""
-                      animate={{
-                        opacity: active === i ? 1 : 0,
-                        scale: active === i ? 1 : 1.06,
-                      }}
-                      transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-                      className="absolute inset-0 h-full w-full object-cover"
-                    />
-                  ))}
+                  {events.map((event, i) => {
+                    const imgSrc =
+                      event.image && typeof event.image === 'string' && event.image.trim() !== ''
+                        ? event.image.trim()
+                        : 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=900&h=1200&fit=crop';
+
+                    if (!imgSrc) return null;
+
+                    return (
+                      <motion.img
+                        key={event.index}
+                        src={imgSrc}
+                        alt={event.title || 'Event preview'}
+                        animate={{
+                          opacity: active === i ? 1 : 0,
+                          scale: active === i ? 1 : 1.06,
+                        }}
+                        transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+                        className="absolute inset-0 h-full w-full object-cover"
+                      />
+                    );
+                  })}
                   <div className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/20" />
                 </motion.div>
               )}
@@ -216,14 +245,10 @@ export default function EventsIndex({ initialEvents }: { initialEvents?: HomeEve
                     }}
                     className="group relative block outline-none"
                   >
-                    <motion.div
-                      animate={{
-                        backgroundColor: isHovered
-                          ? 'rgba(var(--foreground), 0.03)'
-                          : 'rgba(var(--foreground), 0)',
-                      }}
-                      transition={{ duration: 0.3, ease: 'easeOut' }}
-                      className="relative flex items-center justify-between gap-x-4 border-b border-border py-5 md:py-8 transition-colors"
+                    <div
+                      className={`relative flex items-center justify-between gap-x-4 border-b border-border py-5 md:py-8 transition-colors duration-300 ${
+                        isHovered ? 'bg-foreground/3' : 'bg-transparent'
+                      }`}
                     >
                       {/* Title */}
                       <div className="min-w-0 flex-1">
@@ -243,11 +268,12 @@ export default function EventsIndex({ initialEvents }: { initialEvents?: HomeEve
                         <div className="hidden font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground sm:block">
                           <motion.span
                             animate={{
-                              color: isHovered ? 'var(--foreground)' : 'var(--muted-foreground)',
                               x: isHovered ? -3 : 0,
                             }}
                             transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-                            className="inline-block"
+                            className={`inline-block transition-colors duration-200 ${
+                              isHovered ? 'text-foreground' : 'text-muted-foreground'
+                            }`}
                           >
                             {event.kind}
                           </motion.span>
@@ -257,18 +283,13 @@ export default function EventsIndex({ initialEvents }: { initialEvents?: HomeEve
                         <motion.span
                           animate={{
                             scale: isHovered ? 1.12 : 1.0,
-                            backgroundColor: isHovered
-                              ? 'var(--foreground)'
-                              : 'transparent',
-                            color: isHovered
-                              ? 'var(--background)'
-                              : 'var(--foreground)',
-                            borderColor: isHovered
-                              ? 'var(--foreground)'
-                              : 'var(--border)',
                           }}
                           transition={{ type: 'spring', stiffness: 340, damping: 22 }}
-                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border md:h-12 md:w-12 shadow-sm"
+                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border md:h-12 md:w-12 shadow-sm transition-colors duration-300 ${
+                            isHovered
+                              ? 'bg-foreground text-background border-foreground'
+                              : 'bg-transparent text-foreground border-border'
+                          }`}
                         >
                           <motion.div
                             animate={{
@@ -282,7 +303,7 @@ export default function EventsIndex({ initialEvents }: { initialEvents?: HomeEve
                           </motion.div>
                         </motion.span>
                       </div>
-                    </motion.div>
+                    </div>
                   </Link>
                 </FadeUp>
               );

@@ -6,7 +6,7 @@ import { db } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { revalidatePublicContent } from '@/lib/public-cache';
 import { PublicationStatus } from '@prisma/client';
-import { hasPermission } from '@/lib/rbac';
+import { hasPermission, PERMISSIONS } from '@/lib/rbac';
 import { createNotification } from '@/lib/notifications';
 
 async function checkAuth() {
@@ -94,6 +94,39 @@ export async function PATCH(
         }
       } catch (notifErr) {
         console.error('Failed to send follower notifications on direct publish:', notifErr);
+      }
+    }
+
+    if (action === 'SUBMIT' || action === 'RESUBMIT') {
+      try {
+        const approverRoles = [...PERMISSIONS.MODERATE_PUBLICATIONS];
+        const approvers = await db.user.findMany({
+          where: {
+            role: { in: approverRoles },
+            id: { not: user.id },
+          },
+          select: { id: true },
+        });
+
+        const actorName = user.name || 'An author';
+        const pubTitle = updatedPub.title || 'Untitled Piece';
+        const notifMessage =
+          action === 'RESUBMIT'
+            ? `${actorName} resubmitted "${pubTitle}" for review and publication.`
+            : `${actorName} submitted "${pubTitle}" for review and publication.`;
+
+        for (const approver of approvers) {
+          await createNotification(
+            approver.id,
+            'SUBMISSION_PENDING',
+            user.id,
+            'PUBLICATION',
+            updatedPub.id,
+            notifMessage
+          );
+        }
+      } catch (notifErr) {
+        console.error('Failed to notify approvers on submission:', notifErr);
       }
     }
 

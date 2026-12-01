@@ -92,11 +92,12 @@ function ArchiveActionButton() {
       <div className="hidden font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.22em] text-muted-foreground sm:block">
         <motion.span
           animate={{
-            color: isHovered ? 'var(--foreground)' : 'var(--muted-foreground)',
             x: isHovered ? -3 : 0,
           }}
           transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-          className="inline-block"
+          className={`inline-block transition-colors duration-200 ${
+            isHovered ? 'text-foreground' : 'text-muted-foreground'
+          }`}
         >
           Enter the archive
         </motion.span>
@@ -106,12 +107,13 @@ function ArchiveActionButton() {
       <motion.span
         animate={{
           scale: isHovered ? 1.12 : 1.0,
-          backgroundColor: isHovered ? 'var(--foreground)' : 'transparent',
-          color: isHovered ? 'var(--background)' : 'var(--foreground)',
-          borderColor: isHovered ? 'var(--foreground)' : 'var(--border)',
         }}
         transition={{ type: 'spring', stiffness: 340, damping: 22 }}
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border md:h-12 md:w-12 shadow-sm"
+        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border md:h-12 md:w-12 shadow-sm transition-colors duration-300 ${
+          isHovered
+            ? 'bg-foreground text-background border-foreground'
+            : 'bg-transparent text-foreground border-border'
+        }`}
       >
         <motion.div
           animate={{
@@ -197,7 +199,7 @@ export default function GalleryStrip() {
         </div>
 
         {/* ── PHOTO WALL MASONRY (ACCOMMODATES ALL RESOLUTIONS SEAMLESSLY) ── */}
-        <div className="columns-1 sm:columns-2 lg:columns-3 gap-5 sm:gap-6 md:gap-8 [&>*]:mb-5 sm:[&>*]:mb-6 md:[&>*]:mb-8">
+        <div className="columns-1 sm:columns-2 lg:columns-3 gap-5 sm:gap-6 md:gap-8 *:mb-5 sm:*:mb-6 md:*:mb-8">
           {visible.map((item, i) => (
             <GalleryTile
               key={item.id}
@@ -336,7 +338,7 @@ function GalleryTile({
         }}
         className="relative block w-full cursor-pointer overflow-hidden rounded-xl sm:rounded-2xl border border-neutral-200/80 dark:border-neutral-800/90 bg-neutral-100 dark:bg-neutral-900 text-left shadow-[0_4px_20px_rgba(0,0,0,0.04)] dark:shadow-[0_4px_20px_rgba(0,0,0,0.4)] transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:shadow-[0_28px_65px_-10px_rgba(0,0,0,0.22)] dark:group-hover:shadow-[0_28px_65px_-10px_rgba(0,0,0,0.75)] group-hover:border-foreground/35"
       >
-        <div className="relative w-full overflow-hidden [transform:translateZ(0)]">
+        <div className="relative w-full overflow-hidden transform-[translateZ(0)]">
           {/* Media — natural intrinsic proportions, no unwanted aspect cropping */}
           {isVideo ? (
             <video
@@ -346,7 +348,7 @@ function GalleryTile({
               loop
               playsInline
               preload="metadata"
-              className="block w-full h-auto object-cover transform-gpu backface-hidden [transform-style:preserve-3d]"
+              className="block w-full h-auto object-cover transform-gpu backface-hidden transform-3d"
             />
           ) : (
             <motion.img
@@ -362,7 +364,7 @@ function GalleryTile({
                 scale: { duration: 1.2, ease: [0.16, 1, 0.3, 1] },
                 filter: { duration: 0.8, ease: [0.16, 1, 0.3, 1] },
               }}
-              className="block w-full h-auto object-cover transform-gpu backface-hidden [transform-style:preserve-3d]"
+              className="block w-full h-auto object-cover transform-gpu backface-hidden transform-3d"
             />
           )}
 
@@ -378,13 +380,13 @@ function GalleryTile({
           <motion.div
             animate={{ opacity: isHovered ? 0.28 : 0 }}
             transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-            className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-black/60 via-transparent to-black/20"
+            className="pointer-events-none absolute inset-0 z-10 bg-linear-to-t from-black/60 via-transparent to-black/20"
           />
 
           {/* Video indicator badge */}
           {isVideo && (
             <span className="pointer-events-none absolute left-3.5 top-3.5 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md transition-opacity duration-500 group-hover:opacity-0">
-              <span className="ml-0.5 block h-0 w-0 border-y-[5px] border-l-[8px] border-y-transparent border-l-white" />
+              <span className="ml-0.5 block h-0 w-0 border-y-[5px] border-l-8 border-y-transparent border-l-white" />
             </span>
           )}
         </div>
@@ -468,7 +470,7 @@ function Lightbox({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.35, ease: EASE }}
-          className="fixed inset-0 z-[10000] flex flex-col bg-black/92 backdrop-blur-xl"
+          className="fixed inset-0 z-10000 flex flex-col bg-black/92 backdrop-blur-xl"
           onClick={onClose}
           role="dialog"
           aria-modal="true"
@@ -560,7 +562,7 @@ function Lightbox({
           {/* Bottom Filmstrip */}
           {siblings.length > 1 && (
             <div className="w-full max-w-3xl mx-auto px-4 pb-4 pt-1 z-30" onClick={(e) => e.stopPropagation()}>
-              <div className="flex gap-2 sm:gap-2.5 overflow-x-auto justify-center pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="flex gap-2 sm:gap-2.5 overflow-x-auto justify-center pb-1 scrollbar-none [&::-webkit-scrollbar]:hidden">
                 {siblings.map((s, i) => (
                   <button
                     key={s.id}

@@ -28,6 +28,16 @@ export async function createNotification(
     });
 
     if (existing) {
+      if (type === 'SUBMISSION_PENDING') {
+        return await db.notification.update({
+          where: { id: existing.id },
+          data: {
+            isRead: false,
+            createdAt: new Date(),
+            message: message || existing.message,
+          },
+        });
+      }
       return existing;
     }
 

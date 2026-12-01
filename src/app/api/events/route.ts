@@ -19,8 +19,19 @@ export async function GET(req: Request) {
       orderBy = { date: 'desc' };
     }
 
+    const pageParam = searchParams.get('page');
+    const limitParam = searchParams.get('limit');
+
+    const where = { status };
+    const total = await db.event.count({ where });
+
+    const page = pageParam ? Math.max(1, parseInt(pageParam, 10) || 1) : 1;
+    const limit = limitParam ? Math.max(1, parseInt(limitParam, 10) || 5) : 5;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const skip = (page - 1) * limit;
+
     const events = await db.event.findMany({
-      where: { status },
+      where,
       include: {
         _count: {
           select: {
@@ -34,10 +45,21 @@ export async function GET(req: Request) {
           }
         },
       },
-      orderBy
+      orderBy,
+      skip,
+      take: limit,
     });
 
-    const response = NextResponse.json({ success: true, events });
+    const response = NextResponse.json({ 
+      success: true, 
+      events,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages,
+      }
+    });
     response.headers.set(
       'Cache-Control',
       'public, max-age=60, s-maxage=86400, stale-while-revalidate=3600'

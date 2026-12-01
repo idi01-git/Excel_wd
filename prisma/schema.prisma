@@ -215,6 +215,7 @@ enum NotificationType {
   ACCOUNT_VERIFIED
   ACCOUNT_REJECTED
   ROLE_CHANGED
+  SUBMISSION_PENDING
 }
 
 enum GalleryItemType {
@@ -466,6 +467,28 @@ model EventGalleryItem {
   @@index([eventId])
 }
 
+model Activity {
+  id               String   @id @default(uuid())
+  title            String
+  slug             String   @unique
+  description      String
+  category         String   @default("Session")
+  posterImage      String?
+  coverImage       String?
+  date             DateTime
+  time             String?
+  venue            String
+  participantCount Int      @default(0)
+  photosDriveUrl   String?
+  attendanceUrl    String?
+  momUrl           String?
+  galleryImages    String[] @default([])
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([date])
+}
+
 // ─── 2. SEPARATE PHYSICAL SOCIETY LIBRARY SYSTEM ───────────────────────────
 model Book {
   id                 String                 @id @default(uuid())
@@ -587,3 +610,4 @@ model EmailOtp {
 
   @@index([email])
 }
+
