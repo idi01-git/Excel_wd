@@ -3,6 +3,8 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { itemToBookData } from '@/lib/editors-shelf-helper';
+import { syncTop5ShelfSnapshots } from '@/lib/shelf-snapshot-generator';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft,
@@ -194,7 +196,9 @@ export default function AdminEditorsShelfPage() {
       const res = await fetch('/api/admin/editors-shelf');
       const data = await res.json();
       if (data.success) {
-        setItems(data.items || []);
+        const fetchedItems = data.items || [];
+        setItems(fetchedItems);
+        void syncTop5ShelfSnapshots(fetchedItems.map(itemToBookData));
       } else {
         setFeedback({ type: 'error', text: data.error || 'Failed to fetch shelf items' });
       }
@@ -470,6 +474,7 @@ export default function AdminEditorsShelfPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ itemIds: newItems.map((it) => it.id) }),
       });
+      void syncTop5ShelfSnapshots(newItems.map(itemToBookData));
     } catch (err) {
       console.error('Reorder sync error:', err);
     }

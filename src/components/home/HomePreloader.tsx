@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { getOptimizedCardwallCoverUrl, getOptimizedCoverUrl } from '@/lib/image-optimization';
 import type { BookData } from '@/components/sections/hardback/hardback-data';
-import { preloadBookImage } from '@/components/sections/hardback/hardback-textures';
+import { onCardwallSettled, preloadHeroImage } from '@/lib/cardwall-events';
 
 const FALLBACK_HERO_IMAGES = [
   'https://images.unsplash.com/photo-1507842217343-583bb7270b66?w=420&h=666&fit=crop&auto=format&q=75',
@@ -20,8 +20,7 @@ interface HomePreloaderProps {
   onComplete?: () => void;
 }
 
-// Persist decoded hero images & session warm state across SPA route changes
-const HERO_IMAGE_CACHE = new Map<string, HTMLImageElement>();
+// Persist session warm state across SPA route changes
 let hasWarmedSession = false;
 
 function isHomeVisitedInTab(): boolean {
@@ -38,45 +37,39 @@ function markHomeVisitedInTab() {
   }
 }
 
-function preloadImage(src: string): Promise<void> {
-  const existing = HERO_IMAGE_CACHE.get(src);
-  if (existing && existing.complete && existing.naturalWidth > 0) {
-    return Promise.resolve();
-  }
-
-  return new Promise<void>((resolve) => {
-    const image = new Image();
-    image.decoding = 'async';
-    const done = async () => {
-      try {
-        if ('decode' in image) await image.decode();
-      } catch {
-        // Ignore decode errors
-      }
-      HERO_IMAGE_CACHE.set(src, image);
-      resolve();
-    };
-    image.onload = done;
-    image.onerror = () => resolve();
-    image.src = src;
-    if (image.complete && image.naturalWidth > 0) {
-      void done();
-    }
-  });
-}
-
 export default function HomePreloader({ heroCards = [], shelfBooks, onComplete }: HomePreloaderProps) {
   const [visible, setVisible] = useState(() => !isHomeVisitedInTab());
   const [writingReady, setWritingReady] = useState(false);
   const completedRef = useRef(isHomeVisitedInTab());
+  const handoffTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const reduce = useReducedMotion();
 
-  const finish = () => {
-    if (completedRef.current) return;
-    completedRef.current = true;
-    markHomeVisitedInTab();
-    setVisible(false);
-    onComplete?.();
+  useEffect(() => {
+    return () => {
+      if (handoffTimerRef.current !== undefined) {
+        globalThis.clearTimeout(handoffTimerRef.current);
+      }
+    };
+  }, []);
+
+    const finish = () => {
+      if (completedRef.current) return;
+      completedRef.current = true;
+      markHomeVisitedInTab();
+      setVisible(false);
+      // Warm Book3DCard chunk as the curtain begins lifting so early scrollers
+      // never wait on dynamic import download.
+      void import('./Book3DCard').catch(() => {});
+
+    // Let the white curtain lift ~60% before launching the 42-card helical flight
+    // so both full-screen GPU animations never compete at peak velocity.
+    if (reduce) {
+      onComplete?.();
+    } else {
+      handoffTimerRef.current = globalThis.setTimeout(() => {
+        onComplete?.();
+      }, 350);
+    }
   };
 
   useEffect(() => {
@@ -89,48 +82,72 @@ export default function HomePreloader({ heroCards = [], shelfBooks, onComplete }
 
     let cancelled = false;
 
-    const warmAssets = async () => {
+    // Defer Three.js + shelf book cover warming until after the Cardwall
+    // entrance finishes so heavy JS parsing never stutters the preloader or flight.
+    const cancelSettled = onCardwallSettled(() => {
+      if (cancelled) return;
+      void import('./Book3DCard').catch(() => { });
+
+      const booksToWarm = (shelfBooks ?? []).slice(0, 5);
+      const coverTargets = booksToWarm
+        .map((book) => (book.coverImage ? getOptimizedCoverUrl(book.coverImage, 800) : ''))
+        .filter(Boolean);
+
+      if (coverTargets.length > 0) {
+        void import('@/components/sections/hardback/hardback-textures')
+          .then(({ preloadBookImage }) =>
+            Promise.allSettled(coverTargets.map(preloadBookImage))
+          )
+          .catch(() => { });
+      }
+    }, 5500);
+
+    const warmHeroAssets = async () => {
       const heroImages = heroCards
         .map((card: any) => (card.image ? getOptimizedCardwallCoverUrl(card.image) : ''))
         .filter(Boolean)
         .slice(0, 6);
       const targets = heroImages.length > 0 ? heroImages : FALLBACK_HERO_IMAGES;
 
-      const heroPromise = Promise.allSettled(targets.map(preloadImage));
-      const chunkPromise = import('./Book3DCard').catch(() => {});
-
-      const booksToWarm = (shelfBooks ?? []).slice(0, 5);
-      const coverTargets = booksToWarm
+      // Also warm the 5 book cover URLs over the network (without importing Three.js)
+      // so if the user scrolls down early, the cover images are already in browser cache.
+      const bookCoverTargets = (shelfBooks ?? [])
+        .slice(0, 5)
         .map((book) => (book.coverImage ? getOptimizedCoverUrl(book.coverImage, 800) : ''))
         .filter(Boolean);
-      const booksPromise =
-        coverTargets.length > 0
-          ? Promise.allSettled(coverTargets.map(preloadBookImage))
-          : Promise.resolve();
 
-      await Promise.all([heroPromise, chunkPromise, booksPromise]);
+      await Promise.allSettled([
+        ...targets.map(preloadHeroImage),
+        ...bookCoverTargets.map((src) => preloadHeroImage(src)),
+      ]);
     };
 
     const runSequence = async () => {
       const fontWait =
         typeof document !== 'undefined' && 'fonts' in document
           ? Promise.race([
-              document.fonts.ready,
-              new Promise<void>((r) => globalThis.setTimeout(r, 350)),
-            ])
+            document.fonts.ready,
+            new Promise<void>((r) => globalThis.setTimeout(r, 350)),
+          ])
           : Promise.resolve();
 
       await fontWait;
       if (cancelled) return;
 
+      // Let initial hydration commit settle cleanly before starting frame 1
+      await new Promise<void>((r) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => r()))
+      );
+      if (cancelled) return;
+
       setWritingReady(true);
 
-      const minAnimationMs = reduce ? 450 : 2250;
-      const maxWaitMs = reduce ? 800 : 3500;
+      const minAnimationMs = reduce ? 450 : 2100;
+      const maxWaitMs = reduce ? 800 : 3200;
 
       const minTimer = new Promise<void>((r) => globalThis.setTimeout(r, minAnimationMs));
       const assetsOrTimeout = Promise.race([
-        warmAssets().catch(() => {}),
+        warmHeroAssets().catch(() => { }),
         new Promise<void>((r) => globalThis.setTimeout(r, maxWaitMs)),
       ]);
 
@@ -142,6 +159,7 @@ export default function HomePreloader({ heroCards = [], shelfBooks, onComplete }
 
     return () => {
       cancelled = true;
+      cancelSettled();
     };
   }, [heroCards, shelfBooks, reduce]);
 
@@ -150,14 +168,10 @@ export default function HomePreloader({ heroCards = [], shelfBooks, onComplete }
       {visible && (
         <motion.div
           key="home-calligraphy-preloader"
-          initial={{ y: 0, opacity: 1 }}
+          initial={{ y: 0 }}
           exit={{
             y: '-100%',
-            opacity: 0,
-            transition: {
-              y: { duration: 0.75, ease: [0.22, 1, 0.36, 1] },
-              opacity: { delay: 0.2, duration: 0.55, ease: [0.22, 1, 0.36, 1] },
-            },
+            transition: { duration: 0.6, ease: [0.22, 1, 0.36, 1] },
           }}
           onClick={finish}
           role="status"
@@ -165,60 +179,57 @@ export default function HomePreloader({ heroCards = [], shelfBooks, onComplete }
           className="fixed inset-0 z-9999 flex cursor-pointer items-center justify-center bg-white px-6 text-[#141413] select-none"
         >
           <div className="relative flex flex-col items-center">
-            {/* Calligraphic Handwriting Reveal with soft ink-nib mask & natural pen cadence */}
-            <motion.p
-              initial={
-                reduce
-                  ? { opacity: 0 }
-                  : {
-                    maskPosition: '100% 0%',
-                    opacity: 0.96,
-                    scale: 0.99,
-                  }
-              }
-              animate={
-                writingReady
-                  ? reduce
-                    ? { opacity: 1 }
+            {/* Calligraphic Handwriting Reveal using a GPU-only transform curtain */}
+            <div className="relative overflow-hidden">
+              <motion.p
+                initial={reduce ? { opacity: 0 } : { opacity: 0.98, scale: 0.99 }}
+                animate={
+                  writingReady
+                    ? reduce
+                      ? { opacity: 1 }
+                      : { opacity: 1, scale: 1 }
+                    : undefined
+                }
+                transition={
+                  reduce
+                    ? { duration: 0.3 }
                     : {
-                      maskPosition: ['100% 0%', '55% 0%', '51% 0%', '0% 0%'],
-                      opacity: 1,
-                      scale: 1,
+                      scale: { duration: 1.85, ease: [0.22, 1, 0.36, 1] },
+                      opacity: { duration: 0.25 },
                     }
-                  : undefined
-              }
-              transition={
-                reduce
-                  ? { duration: 0.3 }
-                  : {
-                    maskPosition: {
-                      duration: 1.85,
-                      times: [0, 0.44, 0.52, 1],
-                      ease: 'easeInOut',
-                    },
-                    scale: { duration: 1.9, ease: [0.22, 1, 0.36, 1] },
-                    opacity: { duration: 0.3 },
+                }
+                style={{
+                  fontFamily: 'var(--font-calligraphy), var(--font-playfair), cursive',
+                  willChange: 'transform',
+                }}
+                className="whitespace-nowrap px-4 py-2 text-center text-[clamp(2.5rem,7.8vw,5.6rem)] font-normal leading-[1.15] tracking-normal text-[#141413]"
+              >
+                Appreciate Literature?
+              </motion.p>
+
+              {!reduce && (
+                <motion.div
+                  aria-hidden
+                  initial={{ x: '0%' }}
+                  animate={
+                    writingReady
+                      ? { x: ['0%', '44%', '48%', '100%'] }
+                      : { x: '0%' }
                   }
-              }
-              style={{
-                fontFamily: 'var(--font-calligraphy), var(--font-playfair), cursive',
-                ...(reduce
-                  ? {}
-                  : {
-                    maskImage:
-                      'linear-gradient(90deg, #000 0%, #000 42%, rgba(0,0,0,0.55) 48%, transparent 54%)',
-                    WebkitMaskImage:
-                      'linear-gradient(90deg, #000 0%, #000 42%, rgba(0,0,0,0.55) 48%, transparent 54%)',
-                    maskSize: '250% 100%',
-                    WebkitMaskSize: '250% 100%',
-                    maskRepeat: 'no-repeat',
-                    WebkitMaskRepeat: 'no-repeat',
-                  }),
-              }}
-              className="whitespace-nowrap px-4 py-2 text-center text-[clamp(2.5rem,7.8vw,5.6rem)] font-normal leading-[1.15] tracking-normal text-[#141413]"
-            >
-              Appreciate Literature?
-            </motion.p>
+                  transition={{
+                    duration: 1.85,
+                    times: [0, 0.44, 0.52, 1],
+                    ease: 'easeInOut',
+                  }}
+                  style={{
+                    background:
+                      'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.55) 5%, #ffffff 12%, #ffffff 100%)',
+                    willChange: 'transform',
+                  }}
+                  className="pointer-events-none absolute inset-y-0 -left-[18%] w-[124%]"
+                />
+              )}
+            </div>
 
             {/* Delicate Fountain-Pen Flourish Underline */}
             {!reduce && (

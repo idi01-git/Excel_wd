@@ -17,12 +17,14 @@ export default function HomeClientWrapper({
   initialEvents,
   initialTestimonials,
   initialShelfBooks,
+  initialShelfSnapshots,
   initialLibraryCount,
 }: {
   initialHeroCards?: HeroCardInput[];
   initialEvents?: any[];
   initialTestimonials?: any[];
   initialShelfBooks?: BookData[];
+  initialShelfSnapshots?: Record<string, string>;
   initialLibraryCount?: number;
 }) {
   const [isReady, setIsReady] = useState(false);
@@ -72,6 +74,7 @@ export default function HomeClientWrapper({
           {/* ── 04 · THE SOCIETY LIBRARY (PINNED HORIZONTAL SHELF) ── */}
           <LibraryShelf
             initialBooks={initialShelfBooks}
+            initialSnapshots={initialShelfSnapshots}
             initialLibraryCount={initialLibraryCount}
           />
 

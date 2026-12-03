@@ -12,7 +12,15 @@ import Link from "next/link";
 import gsap from "gsap";
 import { useLenis } from "lenis/react";
 import { getOptimizedCardwallCoverUrl } from "@/lib/image-optimization";
-import { markCardwallSettled, restoreChromeFromModal, yieldChromeToModal } from "@/lib/cardwall-events";
+import {
+  HERO_IMAGE_CACHE,
+  markCardwallSettled,
+  onCardwallSettled,
+  preloadHeroImage,
+  resetCardwallSettled,
+  restoreChromeFromModal,
+  yieldChromeToModal,
+} from "@/lib/cardwall-events";
 
 /* ==========================================================================
    Types & Interfaces
@@ -440,7 +448,7 @@ function CardFace({
       className="relative h-full w-full overflow-hidden select-none flex flex-col justify-between p-[8%]"
       style={{
         borderRadius: 14,
-        background: optimizedImg ? `url(${optimizedImg}) center/cover no-repeat` : card.bg,
+        background: optimizedImg ? "#141413" : card.bg,
         color: card.accent,
         fontFamily: "var(--font-geist-sans), var(--font-sans), ui-sans-serif, system-ui",
       }}
@@ -464,16 +472,6 @@ function CardFace({
           />
         </>
       )}
-
-      {/* Noise texture */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 opacity-[0.07] mix-blend-overlay"
-        style={{
-          backgroundImage:
-            "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='1' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.5 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>\")",
-        }}
-      />
 
       {/* Specular highlight */}
       <div
@@ -525,18 +523,18 @@ function ConfigPanel({
     step: number;
     group: string;
   }> = [
-    { key: "perspective", label: "Perspective (px)", min: 400, max: 4000, step: 20, group: "Camera" },
-    { key: "originX", label: "Origin X (%)", min: -50, max: 150, step: 1, group: "Camera" },
-    { key: "originY", label: "Origin Y (%)", min: -100, max: 200, step: 1, group: "Camera" },
-    { key: "topView", label: "Top view (°)", min: -75, max: 75, step: 1, group: "Card tilt" },
-    { key: "baseRotY", label: "Edge reveal (°)", min: -45, max: 45, step: 1, group: "Card tilt" },
-    { key: "zNear", label: "Z near", min: -500, max: 800, step: 10, group: "Depth" },
-    { key: "zFar", label: "Z far", min: -2000, max: 500, step: 10, group: "Depth" },
-    { key: "startX", label: "Start X (%)", min: -60, max: 160, step: 1, group: "Ribbon" },
-    { key: "startY", label: "Start Y (%)", min: -60, max: 200, step: 1, group: "Ribbon" },
-    { key: "endX", label: "End X (%)", min: -60, max: 160, step: 1, group: "Ribbon" },
-    { key: "endY", label: "End Y (%)", min: -60, max: 200, step: 1, group: "Ribbon" },
-  ];
+      { key: "perspective", label: "Perspective (px)", min: 400, max: 4000, step: 20, group: "Camera" },
+      { key: "originX", label: "Origin X (%)", min: -50, max: 150, step: 1, group: "Camera" },
+      { key: "originY", label: "Origin Y (%)", min: -100, max: 200, step: 1, group: "Camera" },
+      { key: "topView", label: "Top view (°)", min: -75, max: 75, step: 1, group: "Card tilt" },
+      { key: "baseRotY", label: "Edge reveal (°)", min: -45, max: 45, step: 1, group: "Card tilt" },
+      { key: "zNear", label: "Z near", min: -500, max: 800, step: 10, group: "Depth" },
+      { key: "zFar", label: "Z far", min: -2000, max: 500, step: 10, group: "Depth" },
+      { key: "startX", label: "Start X (%)", min: -60, max: 160, step: 1, group: "Ribbon" },
+      { key: "startY", label: "Start Y (%)", min: -60, max: 200, step: 1, group: "Ribbon" },
+      { key: "endX", label: "End X (%)", min: -60, max: 160, step: 1, group: "Ribbon" },
+      { key: "endY", label: "End Y (%)", min: -60, max: 200, step: 1, group: "Ribbon" },
+    ];
 
   if (!open) {
     return (
@@ -1372,10 +1370,10 @@ function CardDetail({
               {card.slug?.includes("/editors-shelf")
                 ? "Open Editor's Shelf"
                 : card.slug?.includes("/library")
-                ? "View in Library"
-                : card.slug?.includes("/events")
-                ? "View Event"
-                : "Read publication"}
+                  ? "View in Library"
+                  : card.slug?.includes("/events")
+                    ? "View Event"
+                    : "Read publication"}
             </span>
             <span className="transition-transform group-hover:translate-x-1">→</span>
           </Link>
@@ -1413,22 +1411,22 @@ export default function Cardwall({
   const visibleCards: CardDesign[] = React.useMemo(() => {
     return heroCards.length
       ? Array.from({ length: Math.ceil(DEFAULT_CARDS.length / heroCards.length) }, (_, repeat) =>
-          heroCards.map((item, index) => ({
-            ...PALETTE[index % PALETTE.length],
-            id: repeat * heroCards.length + index,
-            title: item.title,
-            writer: item.writer,
-            category: item.category || PALETTE[index % PALETTE.length].category,
-            readTime: item.readTime || PALETTE[index % PALETTE.length].readTime,
-            words: item.words || PALETTE[index % PALETTE.length].words,
-            description: item.description || PALETTE[index % PALETTE.length].description,
-            slug: item.href || PALETTE[index % PALETTE.length].slug,
-            image: item.image || PALETTE[index % PALETTE.length].image,
-            accent: item.accent || PALETTE[index % PALETTE.length].accent,
-          }))
-        )
-          .flat()
-          .slice(0, DEFAULT_CARDS.length)
+        heroCards.map((item, index) => ({
+          ...PALETTE[index % PALETTE.length],
+          id: repeat * heroCards.length + index,
+          title: item.title,
+          writer: item.writer,
+          category: item.category || PALETTE[index % PALETTE.length].category,
+          readTime: item.readTime || PALETTE[index % PALETTE.length].readTime,
+          words: item.words || PALETTE[index % PALETTE.length].words,
+          description: item.description || PALETTE[index % PALETTE.length].description,
+          slug: item.href || PALETTE[index % PALETTE.length].slug,
+          image: item.image || PALETTE[index % PALETTE.length].image,
+          accent: item.accent || PALETTE[index % PALETTE.length].accent,
+        }))
+      )
+        .flat()
+        .slice(0, DEFAULT_CARDS.length)
       : DEFAULT_CARDS;
   }, [heroCards]);
 
@@ -1470,8 +1468,7 @@ export default function Cardwall({
     setCfg(pickDefaultCfg());
   }, []);
 
-  // Warm each unique hero image once. Cards are intentionally repeated in the
-  // ribbon, so decoding each occurrence would otherwise duplicate main-thread work.
+  // Warm each unique hero image once using the shared cache from HomePreloader.
   useEffect(() => {
     const sources = new Set<string>();
     visibleCards.forEach((card) => {
@@ -1480,12 +1477,8 @@ export default function Cardwall({
     });
 
     sources.forEach((src) => {
-      const img = new Image();
-      img.decoding = 'async';
-      img.onload = () => {
-        if ('decode' in img) img.decode().catch(() => {});
-      };
-      img.src = src;
+      if (HERO_IMAGE_CACHE.has(src)) return;
+      void preloadHeroImage(src);
     });
   }, [visibleCards]);
 
@@ -1632,6 +1625,7 @@ export default function Cardwall({
   // Entrance animation (Helical sky formation -> resting deck)
   useLayoutEffect(() => {
     if (entrancePlayedRef.current || centers.length === 0) return;
+    resetCardwallSettled();
 
     const validEntranceEls = entranceRefs.current.filter((el) => el !== null);
     const letters = sectionRef.current?.querySelectorAll("[data-reveal-letter]");
@@ -1639,21 +1633,19 @@ export default function Cardwall({
     const tagline = sectionRef.current?.querySelectorAll("[data-reveal-tagline]");
     const meta = sectionRef.current?.querySelectorAll("[data-reveal-meta]");
 
-    // Returning to "/" from another page: smooth 0.5s bottom-up glide of the
-    // whole deck container (1 GPU layer, zero 42-card stutter) + typography rise.
+    // Returning to "/" from another page: animate the individual inner entrance wrappers
+    // (keeping deckPerspectiveRef at opacity: 1 so preserve-3d NEVER flattens!),
+    // while LibraryShelf WebGL waits for markCardwallSettled() to avoid shader jank.
     const visitedInTab =
       hasPlayedCardwallEntrance ||
       (typeof window !== "undefined" && Boolean((window as any).__excelsiorHeroPlayed));
 
     if (visitedInTab) {
-      entrancePlayedRef.current = true;
-      const deckEl = deckPerspectiveRef.current;
-
-      if (deckEl) {
-        gsap.set(deckEl, { y: 48, opacity: 0, force3D: true });
+      if (validEntranceEls.length > 0) {
+        gsap.set(validEntranceEls, { y: 34, opacity: 0, force3D: true });
       }
       if (letters && letters.length > 0) {
-        gsap.set(letters, { y: 20, opacity: 0, force3D: true });
+        gsap.set(letters, { y: 18, opacity: 0, force3D: true });
       }
       if (tagline && tagline.length > 0) {
         gsap.set(tagline, { y: 14, opacity: 0, force3D: true });
@@ -1662,60 +1654,68 @@ export default function Cardwall({
         gsap.set(meta, { y: 14, opacity: 0, force3D: true });
       }
 
-      const rafId = requestAnimationFrame(() => {
-        const tl = gsap.timeline({
-          onComplete: () => {
-            entranceSettledRef.current = true;
-            markCardwallSettled();
-          },
-        });
+      let innerRaf = 0;
+      const outerRaf = requestAnimationFrame(() => {
+        innerRaf = requestAnimationFrame(() => {
+          entrancePlayedRef.current = true;
+          const tl = gsap.timeline({
+            delay: 0.04,
+            onComplete: () => {
+              entranceSettledRef.current = true;
+              markCardwallSettled();
+            },
+          });
 
-        if (deckEl) {
-          tl.to(
-            deckEl,
-            {
-              y: 0,
-              opacity: 1,
-              duration: 0.55,
-              ease: "power3.out",
-              force3D: true,
-              clearProps: "opacity",
-            },
-            0
-          );
-        }
-        if (letters && letters.length > 0) {
-          tl.to(
-            letters,
-            {
-              y: 0,
-              opacity: 1,
-              duration: 0.5,
-              ease: "power3.out",
-              stagger: 0.018,
-              force3D: true,
-              clearProps: "transform,opacity",
-            },
-            0.04
-          );
-        }
-        if (tagline && tagline.length > 0) {
-          tl.to(
-            tagline,
-            { y: 0, opacity: 1, duration: 0.45, ease: "power3.out", clearProps: "transform,opacity" },
-            0.1
-          );
-        }
-        if (meta && meta.length > 0) {
-          tl.to(
-            meta,
-            { y: 0, opacity: 1, duration: 0.45, ease: "power3.out", clearProps: "transform,opacity" },
-            0.14
-          );
-        }
+          if (validEntranceEls.length > 0) {
+            tl.to(
+              validEntranceEls,
+              {
+                y: 0,
+                opacity: 1,
+                duration: 0.72,
+                ease: "expo.out",
+                stagger: { each: 0.01, from: "start" },
+                force3D: true,
+              },
+              0
+            );
+          }
+          if (letters && letters.length > 0) {
+            tl.to(
+              letters,
+              {
+                y: 0,
+                opacity: 1,
+                duration: 0.7,
+                ease: "expo.out",
+                stagger: 0.02,
+                force3D: true,
+                clearProps: "transform,opacity",
+              },
+              0.04
+            );
+          }
+          if (tagline && tagline.length > 0) {
+            tl.to(
+              tagline,
+              { y: 0, opacity: 1, duration: 0.62, ease: "expo.out", clearProps: "transform,opacity" },
+              0.1
+            );
+          }
+          if (meta && meta.length > 0) {
+            tl.to(
+              meta,
+              { y: 0, opacity: 1, duration: 0.62, ease: "expo.out", clearProps: "transform,opacity" },
+              0.14
+            );
+          }
+        });
       });
 
-      return () => cancelAnimationFrame(rafId);
+      return () => {
+        cancelAnimationFrame(outerRaf);
+        cancelAnimationFrame(innerRaf);
+      };
     }
 
     // Frame 1: Pre-position all elements in their initial ready state
@@ -1810,16 +1810,22 @@ export default function Cardwall({
   }, [startEntrance]);
 
   // Physics animation loop (rAF) with delta clamping & micro-thresholding.
-  // The loop is parked via IntersectionObserver while the hero is scrolled
-  // out of view so it never competes with below-the-fold scrolling.
+  // Sleeps completely during preloader/entrance and stays disabled on mobile;
+  // parked via IntersectionObserver while scrolled out of view.
   useEffect(() => {
     let animId = 0;
     let running = false;
+    let inView = true;
     let lastT = performance.now();
 
     const tick = (now: number) => {
       if (!entranceSettledRef.current) {
-        animId = requestAnimationFrame(tick);
+        running = false;
+        return;
+      }
+
+      if (typeof window !== "undefined" && window.innerWidth < 768) {
+        running = false;
         return;
       }
 
@@ -1836,21 +1842,10 @@ export default function Cardwall({
         fracFocus = cursor.hitIdx + clamp(0, tSeg, 1);
       }
 
-      const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
-      // Mobile cards retain the same completed composition, but do not run the
-      // desktop-only continuous wave, shadow, and shine calculations every frame.
-      // Touch interactions are disabled below, so no mobile input needs this loop.
-      if (isMobile) {
-        running = false;
-        return;
-      }
       if (lockedIdxRef.current !== null) {
         animId = requestAnimationFrame(tick);
         return;
       }
-      const waveSpeed = 0.0003;
-      const waveSpatialFreq = 0.12;
-      const wavePhase = now * waveSpeed;
 
       for (let i = 0; i < visibleCards.length; i++) {
         if (lockedIdxRef.current === i) continue;
@@ -1866,24 +1861,15 @@ export default function Cardwall({
         const dx = cursor.x - center.x;
         const dy = cursor.y - center.y;
 
-        const rawWave = Math.sin(wavePhase - i * waveSpatialFreq);
-        const mobileWaveLift = Math.max(0, rawWave);
-
-        const targetLift = isMobile
-          ? -mobileWaveLift * (LIFT_MAX * 0.12)
-          : cursor.active
+        const targetLift = cursor.active
           ? -LIFT_MAX * Math.exp(-Math.pow(i - fracFocus, 2) / Math.pow(INDEX_SIGMA, 2))
           : 0;
 
         const liftRatio = Math.min(1, Math.abs(s.lift) / LIFT_MAX);
-        const targetRotX = isMobile
-          ? rawWave * 0.6
-          : cursor.active
+        const targetRotX = cursor.active
           ? clamp(-TILT_MAX_X, (dy / 400) * TILT_MAX_X, TILT_MAX_X) * liftRatio
           : 0;
-        const targetRotZ = isMobile
-          ? -rawWave * 0.45
-          : cursor.active
+        const targetRotZ = cursor.active
           ? clamp(-TILT_MAX_Z, (-dx / 500) * TILT_MAX_Z, TILT_MAX_Z) * liftRatio
           : 0;
 
@@ -1904,7 +1890,7 @@ export default function Cardwall({
         s.glow += (targetGlow - s.glow) * 0.15 * dt;
 
         // Skip DOM writes if values have settled and cursor is idle
-        if (!cursor.active && !isMobile && Math.abs(s.lift) < 0.01 && Math.abs(s.velLift) < 0.01) {
+        if (!cursor.active && Math.abs(s.lift) < 0.01 && Math.abs(s.velLift) < 0.01) {
           continue;
         }
 
@@ -1913,9 +1899,7 @@ export default function Cardwall({
         cardRef.style.zIndex = `${100 + Math.round(Math.abs(s.lift))}`;
 
         if (shine) {
-          const u = isMobile
-            ? (rawWave + 1) * 0.5
-            : clamp(0, (cursor.x - (center.x - CARD_W / 2)) / CARD_W, 1);
+          const u = clamp(0, (cursor.x - (center.x - CARD_W / 2)) / CARD_W, 1);
           shine.style.opacity = `${(s.glow * 0.85).toFixed(3)}`;
           shine.style.backgroundPosition = `${(u * 100).toFixed(1)}% 50%`;
         }
@@ -1929,7 +1913,8 @@ export default function Cardwall({
     };
 
     const start = () => {
-      if (running) return;
+      if (running || !entranceSettledRef.current) return;
+      if (typeof window !== "undefined" && window.innerWidth < 768) return;
       running = true;
       lastT = performance.now();
       animId = requestAnimationFrame(tick);
@@ -1940,10 +1925,14 @@ export default function Cardwall({
       cancelAnimationFrame(animId);
     };
 
+    const cancelSettled = onCardwallSettled(() => {
+      if (inView) start();
+    }, 7000);
 
     const visibilityObserver = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting) start();
+        inView = entry.isIntersecting;
+        if (inView) start();
         else stop();
       },
       { rootMargin: "0px" }
@@ -1951,9 +1940,11 @@ export default function Cardwall({
 
     if (sectionRef.current) visibilityObserver.observe(sectionRef.current);
 
-    start();
+    if (entranceSettledRef.current) start();
+
     return () => {
       stop();
+      cancelSettled();
       visibilityObserver.disconnect();
     };
   }, []);
@@ -2035,13 +2026,31 @@ export default function Cardwall({
     const s = physicsStates.current[idx];
     const sourcePhysics = { lift: s.lift, rotX: s.rotX, rotZ: s.rotZ };
 
-    s.lift = 0;
-    s.rotX = 0;
-    s.rotZ = 0;
-    s.velLift = 0;
-    s.velRotX = 0;
-    s.velRotZ = 0;
-    s.glow = 0;
+    // Reset all cards' physics state & ease non-clicked cards back to rest so
+    // neighboring cards don't reappear frozen in a lifted pose when closing.
+    physicsStates.current.forEach((ps, i) => {
+      ps.lift = 0;
+      ps.rotX = 0;
+      ps.rotZ = 0;
+      ps.velLift = 0;
+      ps.velRotX = 0;
+      ps.velRotZ = 0;
+      ps.glow = 0;
+      if (i !== idx && cardRefs.current[i]) {
+        gsap.to(cardRefs.current[i], {
+          x: 0,
+          y: 0,
+          z: 0,
+          rotateX: 0,
+          rotateY: 0,
+          rotateZ: 0,
+          duration: 0.35,
+          ease: "power2.out",
+          overwrite: true,
+        });
+        if (cardRefs.current[i]) cardRefs.current[i]!.style.zIndex = "100";
+      }
+    });
 
     const r = slot.getBoundingClientRect();
     const t = idx / (visibleCards.length - 1);

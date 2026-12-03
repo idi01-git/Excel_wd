@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BookData } from './hardback-data';
 import { getOptimizedCoverUrl } from '@/lib/image-optimization';
+import { HERO_IMAGE_CACHE } from '@/lib/cardwall-events';
 
 export const SERIF_STACK = `"Playfair Display", "Rozha One", "Martel", "Noto Serif Devanagari", "Lora", "Cormorant Garamond", Georgia, serif`;
 export const SANS_STACK = `"Noto Sans Devanagari", "Outfit", "Inter", "Helvetica Neue", Arial, sans-serif`;
@@ -586,7 +587,9 @@ export function makeCoverTexture(
   let drawnFromCache = false;
   const cachedImg =
     (optimizedCoverUrl ? BOOK_IMAGE_CACHE.get(optimizedCoverUrl) : undefined) ||
-    (book.coverImage ? BOOK_IMAGE_CACHE.get(book.coverImage) : undefined);
+    (optimizedCoverUrl ? HERO_IMAGE_CACHE.get(optimizedCoverUrl) : undefined) ||
+    (book.coverImage ? BOOK_IMAGE_CACHE.get(book.coverImage) : undefined) ||
+    (book.coverImage ? HERO_IMAGE_CACHE.get(book.coverImage) : undefined);
   if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
     drawCoverImg(cachedImg);
     drawnFromCache = true;

@@ -3,7 +3,53 @@
 // compilation, canvas texture pre-generation, background fetches) never
 // lands on the main thread while the 1.8s Cardwall hero entrance is flying.
 
+export const HERO_IMAGE_CACHE = new Map<string, HTMLImageElement>();
+export const BOOK_SNAPSHOT_CACHE = new Map<string, string>();
+
+export function getBookSnapshotKey(book: {
+  id?: string;
+  coverImage?: string;
+  coverColor?: string;
+}): string {
+  return `${book.id || ''}-${book.coverImage || 'procedural'}-${book.coverColor || ''}`;
+}
+
+export function preloadHeroImage(src: string): Promise<void> {
+  const existing = HERO_IMAGE_CACHE.get(src);
+  if (existing && existing.complete && existing.naturalWidth > 0) {
+    return Promise.resolve();
+  }
+
+  return new Promise<void>((resolve) => {
+    const image = new Image();
+    image.decoding = "async";
+    if (src.startsWith("http://") || src.startsWith("https://")) {
+      image.crossOrigin = "anonymous";
+    }
+    const done = async () => {
+      try {
+        if ("decode" in image) await image.decode();
+      } catch {
+        // Ignore decode errors
+      }
+      HERO_IMAGE_CACHE.set(src, image);
+      resolve();
+    };
+    image.onload = () => void done();
+    image.onerror = () => resolve();
+    image.src = src;
+    if (image.complete && image.naturalWidth > 0) {
+      void done();
+    }
+  });
+}
+
 export const CARDWALL_SETTLED_EVENT = "excelsior:cardwall-settled";
+let cardwallSettled = false;
+
+export function resetCardwallSettled(): void {
+  cardwallSettled = false;
+}
 
 /**
  * Dispatched once per Cardwall mount, when the entrance timeline fully
@@ -11,6 +57,7 @@ export const CARDWALL_SETTLED_EVENT = "excelsior:cardwall-settled";
  * route) dispatch it again.
  */
 export function markCardwallSettled(): void {
+  cardwallSettled = true;
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(CARDWALL_SETTLED_EVENT));
 }
@@ -43,6 +90,10 @@ export function restoreChromeFromModal(): void {
  */
 export function onCardwallSettled(cb: () => void, timeoutMs = 7000): () => void {
   if (typeof window === "undefined") return () => {};
+  if (cardwallSettled) {
+    const id = window.setTimeout(cb, 0);
+    return () => window.clearTimeout(id);
+  }
 
   let done = false;
   const timer = window.setTimeout(run, timeoutMs);

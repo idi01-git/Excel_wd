@@ -6,8 +6,12 @@ import dynamic from 'next/dynamic';
 import { motion, useScroll, useSpring, useTransform } from 'framer-motion';
 import { ArrowRight } from 'lucide-react';
 import { BOOKS, BookData } from '@/components/sections/hardback/hardback-data';
-import { preloadBookImage } from '@/components/sections/hardback/hardback-textures';
 import { getOptimizedCoverUrl } from '@/lib/image-optimization';
+import {
+  BOOK_SNAPSHOT_CACHE,
+  getBookSnapshotKey,
+  onCardwallSettled,
+} from '@/lib/cardwall-events';
 
 // Dynamically load the single shared 3D Book Shelf Canvas (1 WebGL context for all 5 books).
 const BookShelfCanvas = dynamic(
@@ -22,9 +26,11 @@ const DEFAULT_SHELF_SCROLL = 1450;
 
 export default function LibraryShelf({
   initialBooks,
+  initialSnapshots,
   initialLibraryCount,
 }: {
   initialBooks?: BookData[];
+  initialSnapshots?: Record<string, string>;
   initialLibraryCount?: number;
 }) {
   const sectionRef = useRef<HTMLElement>(null);
@@ -41,6 +47,7 @@ export default function LibraryShelf({
   const [isOutroHovered, setIsOutroHovered] = useState(false);
   // Single shared WebGL context mounted once the shelf approaches view or browser is idle.
   const [canvasMounted, setCanvasMounted] = useState(false);
+  const [webglReady, setWebglReady] = useState(false);
   // WebGL render loop is parked whenever the shelf is off-screen.
   const [shelfActive, setShelfActive] = useState(false);
 
@@ -50,23 +57,68 @@ export default function LibraryShelf({
     if (!section) return;
 
     let ready = false;
-    const activate = () => {
+    let cardwallDone = false;
+    let inRange = false;
+
+    const preloadCovers = () => {
+      void import('@/components/sections/hardback/hardback-textures')
+        .then(({ preloadBookImage }) => {
+          featuredBooks.forEach((book) => {
+            if (book.coverImage) {
+              void preloadBookImage(getOptimizedCoverUrl(book.coverImage, 800));
+            }
+          });
+        })
+        .catch(() => { });
+    };
+
+    const activateNow = () => {
       if (ready) return;
       ready = true;
+      preloadCovers();
       setCanvasMounted(true);
     };
 
-    // Preload featured book covers immediately so textures draw synchronously
-    featuredBooks.forEach((book) => {
-      if (book.coverImage) {
-        void preloadBookImage(getOptimizedCoverUrl(book.coverImage, 800));
+    const tryActivate = () => {
+      if (ready || !cardwallDone || !inRange) return;
+      activateNow();
+    };
+
+    // Never parse Three.js, compile WebGL shaders, or decode shelf covers
+    // while the preloader or Hero Cardwall entrance is animating — UNLESS the
+    // user actively scrolls down to this section early.
+    const cancelSettled = onCardwallSettled(() => {
+      cardwallDone = true;
+      tryActivate();
+    }, 5500);
+
+    // If user starts scrolling down past the hero (scrollY > 40) or approaches
+    // Section 04, mount immediately — while staying idle at scrollY === 0 so
+    // initial hero flight & return-to-home animations never lag.
+    const onScrollEarly = () => {
+      if (window.scrollY > 40) {
+        activateNow();
+        window.removeEventListener('scroll', onScrollEarly);
       }
-    });
+    };
+    window.addEventListener('scroll', onScrollEarly, { passive: true });
+
+    const urgentObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          activateNow();
+          urgentObserver.disconnect();
+        }
+      },
+      { rootMargin: '60% 0px 60% 0px' }
+    );
+    urgentObserver.observe(section);
 
     const mountObserver = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          activate();
+          inRange = true;
+          tryActivate();
           mountObserver.disconnect();
         }
       },
@@ -74,13 +126,22 @@ export default function LibraryShelf({
     );
     mountObserver.observe(section);
 
-    // Also warm during browser idle time so fast scrollers never see empty slots
+    // Warm during idle time once Cardwall has settled
     let idleId: number | undefined;
     let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
     if (typeof window.requestIdleCallback === 'function') {
-      idleId = window.requestIdleCallback(() => activate(), { timeout: 1500 });
+      idleId = window.requestIdleCallback(
+        () => {
+          inRange = true;
+          tryActivate();
+        },
+        { timeout: 2000 }
+      );
     } else {
-      fallbackTimer = globalThis.setTimeout(activate, 800);
+      fallbackTimer = globalThis.setTimeout(() => {
+        inRange = true;
+        tryActivate();
+      }, 1200);
     }
 
     const activeObserver = new IntersectionObserver(
@@ -90,6 +151,9 @@ export default function LibraryShelf({
     activeObserver.observe(section);
 
     return () => {
+      cancelSettled();
+      window.removeEventListener('scroll', onScrollEarly);
+      urgentObserver.disconnect();
       mountObserver.disconnect();
       activeObserver.disconnect();
       if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') {
@@ -182,6 +246,12 @@ export default function LibraryShelf({
 
   const libraryCountDisplay = totalLibraryCount ? `${totalLibraryCount}+` : '200+';
 
+  const hasAnySnapshot = featuredBooks.some(
+    (book, i) =>
+      BOOK_SNAPSHOT_CACHE.has(getBookSnapshotKey(book)) ||
+      Boolean(initialSnapshots?.[`${getBookSnapshotKey(book)}-idx${i}`])
+  );
+
   return (
     <section
       ref={sectionRef}
@@ -200,9 +270,16 @@ export default function LibraryShelf({
           }}
         />
 
-        {/* Single shared WebGL Canvas for all 5 3D books */}
+        {/* Single shared WebGL Canvas for all 5 3D books — sits above the
+            cached 2D snapshot layer (z-20 vs z-10) so when WebGL paints at
+            full opacity: 1 it seamlessly covers the identical snapshot with
+            zero alpha dip, while pointer-events-none keeps links clickable. */}
         {canvasMounted && (
-          <div className="pointer-events-none absolute inset-0 z-10">
+          <div
+            className={`pointer-events-none absolute inset-0 z-20 ${
+              !hasAnySnapshot || webglReady ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
             <BookShelfCanvas
               books={featuredBooks}
               slotRefs={slotRefs}
@@ -210,6 +287,7 @@ export default function LibraryShelf({
               scrollX={x}
               paused={!shelfActive}
               onMobileFocusChange={setMobileFocusedIndex}
+              onWebGLReady={() => setWebglReady(true)}
             />
           </div>
         )}
@@ -218,7 +296,7 @@ export default function LibraryShelf({
         <motion.div
           ref={trackRef}
           style={{ x }}
-          className="relative z-20 flex w-max items-center gap-8 pl-6 pr-6 will-change-transform md:gap-12 md:pl-12 md:pr-10"
+          className="relative z-10 flex w-max items-center gap-8 pl-6 pr-6 will-change-transform md:gap-12 md:pl-12 md:pr-10"
         >
           {/* Intro panel */}
           <div className="relative z-20 w-[86vw] shrink-0 sm:w-[65vw] md:w-[44vw] lg:w-[36vw] flex flex-col justify-center pr-2 sm:pr-4">
@@ -286,32 +364,46 @@ export default function LibraryShelf({
           </div>
 
           {/* 5 Featured Books (Dynamic Top 5 from Editor's Shelf) rendered into
-              the single shared WebGL canvas using each slot's bounding rect */}
-          {featuredBooks.map((book, i) => (
-            <div
-              key={book.id || `feat-${i}`}
-              ref={(el) => {
-                slotRefs.current[i] = el;
-              }}
-              className="group relative block h-117.5 w-75 shrink-0 md:h-130 md:w-82.5 select-none"
-              onMouseEnter={() => setHoveredIndex(i)}
-              onMouseLeave={() => setHoveredIndex((prev) => (prev === i ? null : prev))}
-            >
-              <Link
-                href="/editors-shelf"
-                className="relative block w-full h-full"
-                aria-label={`${book.title} by ${book.author} — view 3D volume`}
+              the single shared WebGL canvas using each slot's bounding rect.
+              Cached 3D snapshots show immediately on return visits until WebGL paints. */}
+          {featuredBooks.map((book, i) => {
+            const snapKey = getBookSnapshotKey(book);
+            const snapshotUrl =
+              BOOK_SNAPSHOT_CACHE.get(snapKey) || initialSnapshots?.[`${snapKey}-idx${i}`];
+            return (
+              <div
+                key={book.id || `feat-${i}`}
+                ref={(el) => {
+                  slotRefs.current[i] = el;
+                }}
+                className="group relative block h-117.5 w-75 shrink-0 md:h-130 md:w-82.5 select-none"
+                onMouseEnter={() => setHoveredIndex(i)}
+                onMouseLeave={() => setHoveredIndex((prev) => (prev === i ? null : prev))}
               >
-                <div
-                  aria-hidden
-                  className={`absolute -bottom-5 left-1/2 h-8 w-[72%] -translate-x-1/2 rounded-[100%] bg-black/45 blur-xl transition-all duration-700 ease-out ${hoveredIndex === i || mobileFocusedIndex === i
-                    ? 'scale-110 opacity-70 blur-2xl'
-                    : 'scale-95 opacity-35'
-                    }`}
-                />
-              </Link>
-            </div>
-          ))}
+                <Link
+                  href="/editors-shelf"
+                  className="relative block w-full h-full"
+                  aria-label={`${book.title} by ${book.author} — view 3D volume`}
+                >
+                  {snapshotUrl && !webglReady && (
+                    <img
+                      src={snapshotUrl}
+                      alt=""
+                      aria-hidden
+                      className="pointer-events-none absolute inset-0 h-full w-full"
+                    />
+                  )}
+                  <div
+                    aria-hidden
+                    className={`absolute -bottom-5 left-1/2 h-8 w-[72%] -translate-x-1/2 rounded-[100%] bg-black/45 blur-xl transition-all duration-700 ease-out ${hoveredIndex === i || mobileFocusedIndex === i
+                      ? 'scale-110 opacity-70 blur-2xl'
+                      : 'scale-95 opacity-35'
+                      }`}
+                  />
+                </Link>
+              </div>
+            );
+          })}
 
           {/* Outro (Circular Arrow Button connecting to Library) */}
           <div className="flex w-[14vw] min-w-25 max-w-40 shrink-0 items-center justify-center pl-2 pr-4">

@@ -8,13 +8,35 @@ import type { BookData } from '@/components/sections/hardback/hardback-data';
 
 export const revalidate = 86400;
 
-const KEYS = ['home.eventsStrip', 'home.testimonials', 'home.heroCards'] as const;
+const KEYS = ['home.eventsStrip', 'home.testimonials', 'home.heroCards', 'home.shelfSnapshots'] as const;
 
-export default async function RootPage() {
+type HomePageData = {
+  heroCards: HeroCardInput[];
+  eventsItems: any[] | undefined;
+  testimonialsItems: any[] | undefined;
+  shelfBooks: BookData[] | undefined;
+  shelfSnapshots: Record<string, string> | undefined;
+  totalLibraryCount: number;
+};
+
+const globalForHomeDevCache = globalThis as unknown as {
+  __excelsiorDevHomeCache?: { data: HomePageData; expiresAt: number };
+};
+
+async function loadHomePageData(): Promise<HomePageData> {
+  if (
+    process.env.NODE_ENV === 'development' &&
+    globalForHomeDevCache.__excelsiorDevHomeCache &&
+    Date.now() < globalForHomeDevCache.__excelsiorDevHomeCache.expiresAt
+  ) {
+    return globalForHomeDevCache.__excelsiorDevHomeCache.data;
+  }
+
   let heroCards: HeroCardInput[] = [];
   let eventsItems: any[] | undefined = undefined;
   let testimonialsItems: any[] | undefined = undefined;
   let shelfBooks: BookData[] | undefined = undefined;
+  let shelfSnapshots: Record<string, string> | undefined = undefined;
   let totalLibraryCount: number = 62;
 
   try {
@@ -31,6 +53,11 @@ export default async function RootPage() {
     }
 
     const settings = Object.fromEntries(rows.map((row) => [row.key, row.value]));
+
+    const rawSnapshots = (settings['home.shelfSnapshots'] as { snapshots?: Record<string, string> } | undefined)?.snapshots;
+    if (rawSnapshots && typeof rawSnapshots === 'object') {
+      shelfSnapshots = rawSnapshots;
+    }
 
     const cards = (settings['home.heroCards'] as any)?.cards;
     if (Array.isArray(cards) && cards.length > 0) {
@@ -102,6 +129,35 @@ export default async function RootPage() {
     console.error('Error loading initial site data on server:', error);
   }
 
+  const data: HomePageData = {
+    heroCards,
+    eventsItems,
+    testimonialsItems,
+    shelfBooks,
+    shelfSnapshots,
+    totalLibraryCount,
+  };
+
+  if (process.env.NODE_ENV === 'development') {
+    globalForHomeDevCache.__excelsiorDevHomeCache = {
+      data,
+      expiresAt: Date.now() + 60_000,
+    };
+  }
+
+  return data;
+}
+
+export default async function RootPage() {
+  const {
+    heroCards,
+    eventsItems,
+    testimonialsItems,
+    shelfBooks,
+    shelfSnapshots,
+    totalLibraryCount,
+  } = await loadHomePageData();
+
   return (
     <>
       <Script id="home-scroll-reset" strategy="beforeInteractive">
@@ -112,6 +168,7 @@ export default async function RootPage() {
         initialEvents={eventsItems}
         initialTestimonials={testimonialsItems}
         initialShelfBooks={shelfBooks}
+        initialShelfSnapshots={shelfSnapshots}
         initialLibraryCount={totalLibraryCount}
       />
     </>

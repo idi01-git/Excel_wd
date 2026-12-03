@@ -1,10 +1,26 @@
 'use client';
 
 import { ReactLenis, useLenis } from 'lenis/react';
-import { ReactNode, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
+import { ReactNode, useEffect, useLayoutEffect } from 'react';
 
 function ScrollResizeHandler() {
   const lenis = useLenis();
+  const pathname = usePathname();
+
+  // Always start every route at the top (Lenis otherwise retains its previous
+  // targetScroll across App Router client navigations).
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+    lenis?.scrollTo(0, { immediate: true, force: true });
+
+    const rafId = window.requestAnimationFrame(() => {
+      window.scrollTo(0, 0);
+      lenis?.scrollTo(0, { immediate: true, force: true });
+    });
+
+    return () => window.cancelAnimationFrame(rafId);
+  }, [pathname, lenis]);
 
   useEffect(() => {
     if (!lenis) return;
