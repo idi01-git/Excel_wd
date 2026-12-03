@@ -8,23 +8,23 @@ import { Mail, ArrowRight } from 'lucide-react';
 
 const InstagramIcon = ({ size = 18 }: { size?: number }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <rect width="20" height="20" x="2" y="2" rx="5" ry="5"/>
-    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/>
-    <line x1="17.5" x2="17.51" y1="6.5" y2="6.5"/>
+    <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+    <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
   </svg>
 );
 
 const LinkedinIcon = ({ size = 18 }: { size?: number }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z"/>
-    <rect width="4" height="12" x="2" y="9"/>
-    <circle cx="4" cy="4" r="2"/>
+    <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z" />
+    <rect width="4" height="12" x="2" y="9" />
+    <circle cx="4" cy="4" r="2" />
   </svg>
 );
 
 const FacebookIcon = ({ size = 18 }: { size?: number }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/>
+    <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
   </svg>
 );
 
@@ -56,11 +56,11 @@ const COMMUNITY_LINKS = [
 export default function Footer() {
   const { data: session } = useSession();
   const [groups, setGroups] = useState([{ heading: 'Explore', links: EXPLORE_LINKS }, { heading: 'Community', links: COMMUNITY_LINKS }]);
-  useEffect(() => { void fetch('/api/site-settings').then((response) => response.json()).then((data) => { const saved = data.settings?.['footer.links']; if (Array.isArray(saved?.groups) && saved.groups.length >= 2) setGroups(saved.groups); }).catch(() => {}); }, []);
+  useEffect(() => { void fetch('/api/site-settings').then((response) => response.json()).then((data) => { const saved = data.settings?.['footer.links']; if (Array.isArray(saved?.groups) && saved.groups.length >= 2) setGroups(saved.groups); }).catch(() => { }); }, []);
   return (
-    <footer className="relative mt-auto bg-foreground text-background">
+    <footer className="relative mt-auto flex min-h-dvh flex-col bg-foreground text-background md:block md:min-h-0">
       {/* Marquee */}
-      <div className="overflow-hidden border-b border-background/15 py-4 select-none">
+      <div className="overflow-hidden border-b border-background/15 py-3 md:py-4 select-none">
         <div className="animate-marquee flex w-max items-center whitespace-nowrap will-change-transform">
           {[0, 1].map((copy) => (
             <div
@@ -79,17 +79,17 @@ export default function Footer() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-7xl px-6 pb-10 pt-16 md:px-10 md:pt-24">
+      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col justify-between px-6 pb-6 pt-8 md:block md:px-10 md:pb-10 md:pt-24">
         {/* Giant wordmark */}
         <Link
           href="/"
-          className="block font-display text-[clamp(3.8rem,13vw,11rem)] font-medium leading-[0.9] tracking-[-0.04em] text-background transition-opacity duration-300 hover:opacity-80"
+          className="block font-display text-[clamp(3.6rem,13vw,11rem)] font-medium leading-[0.9] tracking-[-0.04em] text-background transition-opacity duration-300 hover:opacity-80"
         >
           Excelsior<span className="italic">.</span>
         </Link>
 
         {/* Grid */}
-        <div className="mt-14 grid grid-cols-1 gap-10 border-t border-background/15 pt-10 md:mt-20 md:grid-cols-12 md:gap-8">
+        <div className="mt-6 grid grid-cols-1 gap-7 border-t border-background/15 pt-6 md:mt-20 md:grid-cols-12 md:gap-8 md:pt-10">
           <div className="md:col-span-5 flex flex-col items-start">
             <p className="max-w-sm text-sm leading-relaxed text-background/60">
               Constructing stories, preserving poetry, and building community —
@@ -108,9 +108,9 @@ export default function Footer() {
                 >
                   {/* Subtle Ambient Light Sweep Shimmer on Hover */}
                   <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 ease-in-out bg-linear-to-r from-transparent via-white/20 to-transparent pointer-events-none" />
-                  
+
                   <span className="relative z-10">Join the society</span>
-                  
+
                   {/* Dynamic Animated Arrow (Matching Homepage Arrow Animation) */}
                   <ArrowRight
                     size={13}
@@ -119,9 +119,9 @@ export default function Footer() {
                 </Link>
               </motion.div>
             )}
-            
+
             {/* Social Links */}
-            <div className={`flex items-center gap-5 ${session ? 'mt-8' : 'mt-8'}`}>
+            <div className="mt-8 flex items-center gap-5">
               <a
                 href="https://www.instagram.com/iet.excelsior/"
                 target="_blank"
@@ -164,7 +164,7 @@ export default function Footer() {
               <h4 className="font-mono text-[10px] uppercase tracking-[0.28em] text-background/40">
                 Explore
               </h4>
-              <ul className="mt-5 space-y-3">
+              <ul className="mt-3 space-y-2 md:mt-5 md:space-y-3">
                 {(groups[0]?.links || EXPLORE_LINKS).map((link: { label: string; href: string }) => (
                   <li key={link.href}>
                     <Link
@@ -182,7 +182,7 @@ export default function Footer() {
               <h4 className="font-mono text-[10px] uppercase tracking-[0.28em] text-background/40">
                 Community
               </h4>
-              <ul className="mt-5 space-y-3">
+              <ul className="mt-3 space-y-2 md:mt-5 md:space-y-3">
                 {(groups[1]?.links || COMMUNITY_LINKS).map((link: { label: string; href: string }) => (
                   <li key={link.href}>
                     <Link
@@ -199,7 +199,7 @@ export default function Footer() {
         </div>
 
         {/* Bottom bar */}
-        <div className="mt-14 flex flex-col items-center text-center gap-4 border-t border-background/15 pt-6 font-mono text-[10px] uppercase tracking-[0.22em] text-background/40 sm:flex-row sm:items-center sm:justify-between sm:text-left">
+        <div className="mt-7 flex flex-col items-center text-center gap-2.5 border-t border-background/15 pt-4 font-mono text-[10px] uppercase tracking-[0.22em] text-background/40 sm:flex-row sm:items-center sm:justify-between sm:text-left md:mt-14 md:gap-4 md:pt-6">
           <span>© {new Date().getFullYear()} Excelsior Literary Society</span>
           <a
             href="https://www.linkedin.com/in/shivang-idi01/"
@@ -214,7 +214,7 @@ export default function Footer() {
             <span>by</span>
             <span className="relative font-serif text-[12.5px] italic font-semibold text-background tracking-normal normal-case">
               Shivang
-              <span className="absolute left-0 -bottom-0.5 h-[1px] w-0 bg-background transition-all duration-300 ease-out group-hover:w-full" />
+              <span className="absolute left-0 -bottom-0.5 h-px w-0 bg-background transition-all duration-300 ease-out group-hover:w-full" />
             </span>
             <span className="text-[10px] opacity-40 transition-all duration-300 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
               ↗

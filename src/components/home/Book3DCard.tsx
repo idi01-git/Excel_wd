@@ -4,14 +4,18 @@ import React, { useRef, useState, useMemo, useEffect, Suspense } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import Link from 'next/link';
+import type { MotionValue } from 'framer-motion';
 import { BookData, SPINE_WRAP_T } from '@/components/sections/hardback/hardback-data';
 import {
+  BOOK_IMAGE_CACHE,
   makeSpineTexture,
   makeCoverTexture,
   makeBackCoverTexture,
+  preloadBookImage,
   PAGE_EDGE_COLOR,
   INNER_CREAM_COLOR,
 } from '@/components/sections/hardback/hardback-textures';
+import { getOptimizedCoverUrl } from '@/lib/image-optimization';
 
 // ── Physically-Driven Specular Foil Glint Shader ──────────────────────────────
 const sheenVertexShader = `
@@ -221,7 +225,11 @@ function Book3DMesh({ book, index, isHovered, showSheen, active }: Book3DMeshPro
   });
 
   return (
-    <group ref={groupRef} position={[0, 0, 0]}>
+    <group
+      ref={groupRef}
+      position={[0, 0, 0]}
+      rotation={[restAngles.x, restAngles.y, restAngles.z]}
+    >
       {/* Back Cover Board */}
       <mesh
         position={[xCenter, 0, -D / 2 + COVER_T / 2]}
@@ -290,33 +298,46 @@ const noopEvents: any = () => ({
   enabled: false,
   priority: 0,
   handlers: {},
-  connect: () => {},
-  disconnect: () => {},
-  update: () => {},
+  connect: () => { },
+  disconnect: () => { },
+  update: () => { },
 });
+
+type RenderQuality = 'desktop' | 'balanced' | 'low';
+
+function detectRenderQuality(): RenderQuality {
+  if (typeof window === 'undefined') return 'desktop';
+  if (window.innerWidth >= 768) return 'desktop';
+
+  const device = navigator as Navigator & { deviceMemory?: number };
+  const connection = (navigator as Navigator & {
+    connection?: { effectiveType?: string; saveData?: boolean };
+  }).connection;
+  const lowCapacity =
+    connection?.saveData === true ||
+    connection?.effectiveType === 'slow-2g' ||
+    connection?.effectiveType === '2g' ||
+    (typeof device.deviceMemory === 'number' && device.deviceMemory <= 4) ||
+    navigator.hardwareConcurrency <= 4;
+  return lowCapacity ? 'low' : 'balanced';
+}
+
+function isBookCoverCached(coverImage?: string): boolean {
+  if (!coverImage) return true;
+  if (typeof window === 'undefined') return false;
+  const optimizedUrl = getOptimizedCoverUrl(coverImage, 800);
+  const cached = BOOK_IMAGE_CACHE.get(optimizedUrl) || BOOK_IMAGE_CACHE.get(coverImage);
+  return Boolean(cached && cached.complete && cached.naturalWidth > 0);
+}
 
 export function Book3DCard({ book, index, paused = false }: Book3DCardProps) {
   const [isHovered, setIsHovered] = useState(false);
-  const [renderQuality, setRenderQuality] = useState<'desktop' | 'balanced' | 'low'>('desktop');
+  const [renderQuality, setRenderQuality] = useState<RenderQuality>(detectRenderQuality);
+  const [coverReady, setCoverReady] = useState<boolean>(() => isBookCoverCached(book.coverImage));
 
   useEffect(() => {
     const updateQuality = () => {
-      if (window.innerWidth >= 768) {
-        setRenderQuality('desktop');
-        return;
-      }
-
-      const device = navigator as Navigator & { deviceMemory?: number };
-      const connection = (navigator as Navigator & {
-        connection?: { effectiveType?: string; saveData?: boolean };
-      }).connection;
-      const lowCapacity =
-        connection?.saveData === true ||
-        connection?.effectiveType === 'slow-2g' ||
-        connection?.effectiveType === '2g' ||
-        (typeof device.deviceMemory === 'number' && device.deviceMemory <= 4) ||
-        navigator.hardwareConcurrency <= 4;
-      setRenderQuality(lowCapacity ? 'low' : 'balanced');
+      setRenderQuality(detectRenderQuality());
     };
 
     updateQuality();
@@ -324,12 +345,29 @@ export function Book3DCard({ book, index, paused = false }: Book3DCardProps) {
     return () => window.removeEventListener('resize', updateQuality);
   }, []);
 
+  useEffect(() => {
+    if (!book.coverImage || isBookCoverCached(book.coverImage)) {
+      setCoverReady(true);
+      return;
+    }
+
+    let active = true;
+    const optimizedUrl = getOptimizedCoverUrl(book.coverImage, 800);
+    preloadBookImage(optimizedUrl).then(() => {
+      if (active) setCoverReady(true);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [book.coverImage]);
+
   // Mobile cover typography stays sharp. We reduce the expensive shadow pass
   // instead of dropping the canvas to a visibly soft DPR of 1.
   // Keep the same 3D composition on every device; only the GPU workload scales.
   // The lower bound of 1 keeps cover artwork crisp rather than blurry.
   const dpr: [number, number] =
-    renderQuality === 'desktop' ? [1, 2] : renderQuality === 'low' ? [1, 1] : [1, 1.15];
+    renderQuality === 'desktop' ? [1, 2] : renderQuality === 'low' ? [1, 1.25] : [1, 1.5];
   const isDesktopQuality = renderQuality === 'desktop';
   const enableShadows = renderQuality === 'desktop';
   const enableRimLight = renderQuality !== 'low';
@@ -337,7 +375,7 @@ export function Book3DCard({ book, index, paused = false }: Book3DCardProps) {
 
   return (
     <div
-      className="group relative block h-[470px] w-[300px] shrink-0 md:h-[520px] md:w-[330px] select-none"
+      className="group relative block h-117.5 w-75 shrink-0 md:h-130 md:w-82.5 select-none"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
@@ -349,65 +387,528 @@ export function Book3DCard({ book, index, paused = false }: Book3DCardProps) {
         {/* Soft, rich ambient contact drop shadow */}
         <div
           aria-hidden
-          className={`absolute -bottom-5 left-1/2 h-8 w-[72%] -translate-x-1/2 rounded-[100%] bg-black/45 blur-xl transition-all duration-700 ease-out ${
-            isHovered ? 'scale-110 opacity-70 blur-2xl' : 'scale-95 opacity-35'
-          }`}
+          className={`absolute -bottom-5 left-1/2 h-8 w-[72%] -translate-x-1/2 rounded-[100%] bg-black/45 blur-xl transition-all duration-700 ease-out ${isHovered ? 'scale-110 opacity-70 blur-2xl' : 'scale-95 opacity-35'
+            }`}
         />
 
         {/* 3D Canvas with Studio 3-Point Exhibition Lighting & ACES Filmic Tone Mapping.
             Demand-mode render loop: renders on mount and whenever interaction or
             the spring motion requires it, then parks itself. */}
         <div className="relative w-full h-full cursor-pointer overflow-visible">
-          <Canvas
-            events={noopEvents}
-            frameloop="demand"
-            shadows={enableShadows ? { type: THREE.PCFShadowMap } : false}
-            dpr={dpr}
-            camera={{ position: [0, -0.04, 6.4], fov: 32 }}
-            gl={{
-              antialias: isDesktopQuality,
-              alpha: true,
-              stencil: false,
-              powerPreference: 'high-performance',
-              toneMapping: THREE.ACESFilmicToneMapping,
-              toneMappingExposure: 1.12,
-            }}
-            className="w-full h-full pointer-events-none"
-          >
-            {/* Studio Hemisphere Ambient Fill */}
-            <hemisphereLight args={['#fff8ea', '#6e5848', 1.8]} />
+          {coverReady && (
+            <Canvas
+              events={noopEvents}
+              frameloop="demand"
+              shadows={enableShadows ? { type: THREE.PCFShadowMap } : false}
+              dpr={dpr}
+              camera={{ position: [0, -0.04, 6.4], fov: 32 }}
+              gl={{
+                antialias: true,
+                alpha: true,
+                stencil: false,
+                powerPreference: 'high-performance',
+                toneMapping: THREE.ACESFilmicToneMapping,
+                toneMappingExposure: 1.12,
+              }}
+              className="w-full h-full pointer-events-none"
+            >
+              {/* Studio Hemisphere Ambient Fill */}
+              <hemisphereLight args={['#fff8ea', '#6e5848', 1.8]} />
 
-            {/* Warm Key Light (Casts soft directional shadows and specular highlights on foil) */}
-            <directionalLight
-              position={[4.5, 7.0, 5.5]}
-              intensity={3.4}
-              color="#fff6e7"
-              castShadow={enableShadows}
-              shadow-bias={-0.0005}
-            />
-
-            {/* Cool Studio Rim Light (Highlights spine edge and cloth texture) */}
-            {enableRimLight && (
-              <directionalLight position={[-5.0, 3.5, -4.0]} intensity={2.2} color="#c8d5e5" />
-            )}
-
-            {/* Warm Under-Bounce Fill */}
-            {enablePointLight && (
-              <pointLight position={[-2.0, -1.6, 3.5]} intensity={1.1} color="#d79b72" />
-            )}
-
-            <Suspense fallback={null}>
-              <Book3DMesh
-                book={book}
-                index={index}
-                isHovered={isHovered}
-                showSheen={isDesktopQuality}
-                active={!paused}
+              {/* Warm Key Light (Casts soft directional shadows and specular highlights on foil) */}
+              <directionalLight
+                position={[4.5, 7.0, 5.5]}
+                intensity={3.4}
+                color="#fff6e7"
+                castShadow={enableShadows}
+                shadow-bias={-0.0005}
               />
-            </Suspense>
-          </Canvas>
+
+              {/* Cool Studio Rim Light (Highlights spine edge and cloth texture) */}
+              {enableRimLight && (
+                <directionalLight position={[-5.0, 3.5, -4.0]} intensity={2.2} color="#c8d5e5" />
+              )}
+
+              {/* Warm Under-Bounce Fill */}
+              {enablePointLight && (
+                <pointLight position={[-2.0, -1.6, 3.5]} intensity={1.1} color="#d79b72" />
+              )}
+
+              <Suspense fallback={null}>
+                <Book3DMesh
+                  book={book}
+                  index={index}
+                  isHovered={isHovered}
+                  showSheen={isDesktopQuality}
+                  active={!paused}
+                />
+              </Suspense>
+            </Canvas>
+          )}
         </div>
       </Link>
     </div>
+  );
+}
+
+// ── Shared Single-Canvas Shelf Renderer (1 WebGL context for all 5 books) ────
+
+const REST_ANGLE_VARIANTS = [
+  { y: -0.38, x: 0.08, z: -0.035 },
+  { y: -0.44, x: 0.10, z: -0.048 },
+  { y: -0.35, x: 0.07, z: -0.028 },
+  { y: -0.41, x: 0.09, z: -0.042 },
+  { y: -0.37, x: 0.08, z: -0.032 },
+];
+
+let sharedPageBlockMats: THREE.MeshStandardMaterial[] | null = null;
+function getSharedPageBlockMats(): THREE.MeshStandardMaterial[] {
+  if (!sharedPageBlockMats) {
+    sharedPageBlockMats = Array.from(
+      { length: 6 },
+      () => new THREE.MeshStandardMaterial({ color: PAGE_EDGE_COLOR, roughness: 0.92 })
+    );
+  }
+  return sharedPageBlockMats;
+}
+
+interface ShelfBookMeshProps {
+  book: BookData;
+  index: number;
+  showSheen: boolean;
+  setGroupRef: (el: THREE.Group | null) => void;
+  setSheenRef: (mat: THREE.ShaderMaterial | null) => void;
+}
+
+function ShelfBookMesh({
+  book,
+  index,
+  showSheen,
+  setGroupRef,
+  setSheenRef,
+}: ShelfBookMeshProps) {
+  const invalidate = useThree((state) => state.invalidate);
+
+  const W = 1.75;
+  const H = 2.62;
+  const D = book.spineThickness || 0.35;
+  const COVER_T = 0.038;
+  const PAGE_T = D - 2 * COVER_T;
+  const PAGE_RECESS = 0.055;
+  const xCenter = SPINE_WRAP_T / 2;
+
+  const restAngles = REST_ANGLE_VARIANTS[index % REST_ANGLE_VARIANTS.length];
+
+  const textures = useMemo(() => {
+    const spineTex = makeSpineTexture(book);
+    const coverTex = makeCoverTexture(book, invalidate);
+    return { spineTex, coverTex };
+  }, [book, invalidate]);
+
+  const livingSheenMaterial = useMemo(() => {
+    const foilColor = new THREE.Color(book.foilColor || book.coverTextColor || '#e7b55f');
+    return new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uProgress: { value: 0 },
+        uHover: { value: 0 },
+        uColor: { value: foilColor },
+      },
+      vertexShader: sheenVertexShader,
+      fragmentShader: sheenFragmentShader,
+    });
+  }, [book]);
+
+  const materials = useMemo(() => {
+    const backCoverMats: THREE.MeshStandardMaterial[] = [
+      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.65 }),
+      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.55 }),
+      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.65 }),
+      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.65 }),
+      new THREE.MeshStandardMaterial({ color: INNER_CREAM_COLOR, roughness: 0.75 }),
+      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.6 }),
+    ];
+
+    const frontCoverMats: THREE.MeshStandardMaterial[] = [
+      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.65 }),
+      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.55 }),
+      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.65 }),
+      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.65 }),
+      new THREE.MeshStandardMaterial({
+        map: textures.coverTex,
+        roughness: 0.46,
+        metalness: 0.22,
+      }),
+      new THREE.MeshStandardMaterial({ color: INNER_CREAM_COLOR, roughness: 0.75 }),
+    ];
+
+    const spineWrapMats: THREE.MeshStandardMaterial[] = [
+      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.55 }),
+      new THREE.MeshStandardMaterial({
+        map: textures.spineTex,
+        roughness: 0.48,
+        metalness: 0.2,
+      }),
+      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.55 }),
+      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.55 }),
+      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.55 }),
+      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.55 }),
+    ];
+
+    return {
+      backCoverMats,
+      pageBlockMats: getSharedPageBlockMats(),
+      frontCoverMats,
+      spineWrapMats,
+    };
+  }, [book, textures]);
+
+  const localGroupRef = useRef<THREE.Group | null>(null);
+
+  useEffect(() => {
+    if (localGroupRef.current) {
+      localGroupRef.current.rotation.set(restAngles.x, restAngles.y, restAngles.z);
+      localGroupRef.current.position.set(0, 0, 0);
+    }
+  }, [restAngles]);
+
+  return (
+    <group
+      ref={(el) => {
+        localGroupRef.current = el;
+        setGroupRef(el);
+      }}
+      visible={false}
+    >
+      <mesh
+        position={[xCenter, 0, -D / 2 + COVER_T / 2]}
+        material={materials.backCoverMats}
+        castShadow
+        receiveShadow
+      >
+        <boxGeometry args={[W, H, COVER_T]} />
+      </mesh>
+
+      <mesh
+        position={[xCenter - PAGE_RECESS / 2, 0, 0]}
+        material={materials.pageBlockMats}
+        castShadow
+        receiveShadow
+      >
+        <boxGeometry args={[W - PAGE_RECESS, H - PAGE_RECESS * 2, PAGE_T]} />
+      </mesh>
+
+      <mesh
+        position={[xCenter - W / 2 - SPINE_WRAP_T / 2, 0, 0]}
+        material={materials.spineWrapMats}
+        castShadow
+        receiveShadow
+      >
+        <boxGeometry args={[SPINE_WRAP_T, H, D]} />
+      </mesh>
+
+      <mesh
+        position={[xCenter, 0, D / 2 - COVER_T / 2]}
+        material={materials.frontCoverMats}
+        castShadow
+        receiveShadow
+      >
+        <boxGeometry args={[W, H, COVER_T]} />
+      </mesh>
+
+      {showSheen && (
+        <mesh
+          position={[xCenter, 0, D / 2 + 0.002]}
+          material={livingSheenMaterial}
+          ref={(m) => {
+            setSheenRef(m ? (m.material as THREE.ShaderMaterial) : null);
+          }}
+        >
+          <planeGeometry args={[W, H]} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+interface ShelfScissorRendererProps {
+  booksCount: number;
+  slotRefs: React.MutableRefObject<(HTMLDivElement | null)[]>;
+  groupRefs: React.MutableRefObject<(THREE.Group | null)[]>;
+  sheenRefs: React.MutableRefObject<(THREE.ShaderMaterial | null)[]>;
+  hoveredIndex: number | null;
+  scrollX: MotionValue<number>;
+  active: boolean;
+  isMobile: boolean;
+  onMobileFocusChange?: (index: number | null) => void;
+}
+
+function ShelfScissorRenderer({
+  booksCount,
+  slotRefs,
+  groupRefs,
+  sheenRefs,
+  hoveredIndex,
+  scrollX,
+  active,
+  isMobile,
+  onMobileFocusChange,
+}: ShelfScissorRendererProps) {
+  const { gl, scene, camera, invalidate } = useThree();
+  const progressRefs = useRef<number[]>(Array.from({ length: booksCount }, () => 0));
+  const lastMobileFocusRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const prevAutoClear = gl.autoClear;
+    gl.autoClear = false;
+    gl.setClearColor(0x000000, 0);
+    return () => {
+      gl.autoClear = prevAutoClear;
+      gl.setScissorTest(false);
+    };
+  }, [gl]);
+
+  useEffect(() => {
+    const unsubscribe = scrollX.on('change', () => {
+      invalidate();
+    });
+    const onResize = () => invalidate();
+    window.addEventListener('resize', onResize);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('resize', onResize);
+    };
+  }, [scrollX, invalidate]);
+
+  useEffect(() => {
+    invalidate();
+  }, [hoveredIndex, active, booksCount, invalidate]);
+
+  // Priority 1 disables R3F's default full-canvas render pass so only scissored slots render.
+  useFrame((_, delta) => {
+    const canvasEl = gl.domElement;
+    const canvasRect = canvasEl.getBoundingClientRect();
+    if (canvasRect.width === 0 || canvasRect.height === 0) return;
+
+    const dt = Math.min(delta, 1 / 30);
+    let anyMoving = false;
+
+    gl.setScissorTest(false);
+    gl.setClearColor(0x000000, 0);
+    gl.clear(true, true, true);
+    gl.setScissorTest(true);
+
+    const persp = camera as THREE.PerspectiveCamera;
+
+    // Pre-measure slots once per frame so mobile can focus the book nearest viewport center
+    const slotRects: (DOMRect | null)[] = Array.from({ length: booksCount }, (_, i) => {
+      const slotEl = slotRefs.current[i];
+      return slotEl ? slotEl.getBoundingClientRect() : null;
+    });
+
+    let mobileFocusedIdx: number | null = null;
+    if (isMobile && active) {
+      const viewportCenterX = canvasRect.left + canvasRect.width / 2;
+      let bestDist = Infinity;
+      for (let i = 0; i < booksCount; i++) {
+        const rect = slotRects[i];
+        if (!rect || rect.width <= 0) continue;
+        const bookCenterX = rect.left + rect.width / 2;
+        const dist = Math.abs(bookCenterX - viewportCenterX);
+        if (dist < rect.width * 0.52 && dist < bestDist) {
+          bestDist = dist;
+          mobileFocusedIdx = i;
+        }
+      }
+      if (mobileFocusedIdx !== lastMobileFocusRef.current) {
+        lastMobileFocusRef.current = mobileFocusedIdx;
+        onMobileFocusChange?.(mobileFocusedIdx);
+      }
+    } else if (lastMobileFocusRef.current !== null) {
+      lastMobileFocusRef.current = null;
+      onMobileFocusChange?.(null);
+    }
+
+    for (let i = 0; i < booksCount; i++) {
+      const group = groupRefs.current[i];
+      const rect = slotRects[i];
+      if (!group || !rect) continue;
+
+      const isHovered = isMobile ? mobileFocusedIdx === i : hoveredIndex === i;
+      const rest = REST_ANGLE_VARIANTS[i % REST_ANGLE_VARIANTS.length];
+      const targetRotY = isHovered ? 0.0 : rest.y;
+      const targetRotX = isHovered ? 0.0 : rest.x;
+      const targetRotZ = isHovered ? 0.0 : rest.z;
+      const targetPosY = isHovered ? 0.12 : 0.0;
+      const targetPosZ = isHovered ? 0.42 : 0.0;
+      const targetProgress = isHovered ? 1.0 : 0.0;
+
+      if (active) {
+        group.rotation.y = THREE.MathUtils.damp(group.rotation.y, targetRotY, 5.5, dt);
+        group.rotation.x = THREE.MathUtils.damp(group.rotation.x, targetRotX, 5.5, dt);
+        group.rotation.z = THREE.MathUtils.damp(group.rotation.z, targetRotZ, 5.5, dt);
+        group.position.y = THREE.MathUtils.damp(group.position.y, targetPosY, 5.5, dt);
+        group.position.z = THREE.MathUtils.damp(group.position.z, targetPosZ, 5.5, dt);
+
+        const prevProg = progressRefs.current[i] ?? 0;
+        const nextProg = THREE.MathUtils.damp(prevProg, targetProgress, 4.5, dt);
+        progressRefs.current[i] = nextProg;
+
+        const sheenMat = sheenRefs.current[i];
+        if (sheenMat) {
+          sheenMat.uniforms.uProgress.value = nextProg;
+          sheenMat.uniforms.uHover.value = nextProg;
+        }
+
+        const stillMoving =
+          Math.abs(group.rotation.y - targetRotY) > 1e-3 ||
+          Math.abs(group.rotation.x - targetRotX) > 1e-3 ||
+          Math.abs(group.rotation.z - targetRotZ) > 1e-3 ||
+          Math.abs(group.position.y - targetPosY) > 1e-3 ||
+          Math.abs(group.position.z - targetPosZ) > 1e-3 ||
+          Math.abs(nextProg - targetProgress) > 1e-3;
+        if (stillMoving) anyMoving = true;
+      }
+
+      const left = rect.left - canvasRect.left;
+      const width = rect.width;
+      const height = rect.height;
+      const bottom = canvasRect.bottom - rect.bottom;
+
+      if (
+        width <= 0 ||
+        height <= 0 ||
+        left + width <= 0 ||
+        left >= canvasRect.width ||
+        bottom + height <= 0 ||
+        bottom >= canvasRect.height
+      ) {
+        continue;
+      }
+
+      const aspect = width / height;
+      if (Math.abs(persp.aspect - aspect) > 1e-4) {
+        persp.aspect = aspect;
+        persp.updateProjectionMatrix();
+      }
+
+      gl.setViewport(left, bottom, width, height);
+      gl.setScissor(left, bottom, width, height);
+      gl.clearDepth();
+
+      group.visible = true;
+      gl.render(scene, persp);
+      group.visible = false;
+    }
+
+    gl.setScissorTest(false);
+
+    if (anyMoving && active) {
+      invalidate();
+    }
+  }, 1);
+
+  return null;
+}
+
+export interface BookShelfCanvasProps {
+  books: BookData[];
+  slotRefs: React.MutableRefObject<(HTMLDivElement | null)[]>;
+  hoveredIndex: number | null;
+  scrollX: MotionValue<number>;
+  paused?: boolean;
+  onMobileFocusChange?: (index: number | null) => void;
+}
+
+export function BookShelfCanvas({
+  books,
+  slotRefs,
+  hoveredIndex,
+  scrollX,
+  paused = false,
+  onMobileFocusChange,
+}: BookShelfCanvasProps) {
+  const [renderQuality, setRenderQuality] = useState<RenderQuality>(detectRenderQuality);
+  const groupRefs = useRef<(THREE.Group | null)[]>([]);
+  const sheenRefs = useRef<(THREE.ShaderMaterial | null)[]>([]);
+
+  useEffect(() => {
+    const updateQuality = () => setRenderQuality(detectRenderQuality());
+    updateQuality();
+    window.addEventListener('resize', updateQuality);
+    return () => window.removeEventListener('resize', updateQuality);
+  }, []);
+
+  const dpr: [number, number] =
+    renderQuality === 'desktop' ? [1, 2] : renderQuality === 'low' ? [1, 1.25] : [1, 1.5];
+  const isDesktopQuality = renderQuality === 'desktop';
+  const enableShadows = renderQuality === 'desktop';
+  const enableRimLight = renderQuality !== 'low';
+  const enablePointLight = renderQuality === 'desktop';
+
+  return (
+    <Canvas
+      events={noopEvents}
+      frameloop="demand"
+      shadows={enableShadows ? { type: THREE.PCFShadowMap } : false}
+      dpr={dpr}
+      camera={{ position: [0, -0.04, 6.4], fov: 32 }}
+      gl={{
+        antialias: true,
+        alpha: true,
+        stencil: false,
+        powerPreference: 'high-performance',
+        toneMapping: THREE.ACESFilmicToneMapping,
+        toneMappingExposure: 1.12,
+      }}
+      style={{ pointerEvents: 'none' }}
+      className="pointer-events-none h-full w-full"
+    >
+      <hemisphereLight args={['#fff8ea', '#6e5848', 1.8]} />
+      <directionalLight
+        position={[4.5, 7.0, 5.5]}
+        intensity={3.4}
+        color="#fff6e7"
+        castShadow={enableShadows}
+        shadow-bias={-0.0005}
+      />
+      {enableRimLight && (
+        <directionalLight position={[-5.0, 3.5, -4.0]} intensity={2.2} color="#c8d5e5" />
+      )}
+      {enablePointLight && (
+        <pointLight position={[-2.0, -1.6, 3.5]} intensity={1.1} color="#d79b72" />
+      )}
+
+      <Suspense fallback={null}>
+        {books.map((book, i) => (
+          <ShelfBookMesh
+            key={book.id || `shelf-book-${i}`}
+            book={book}
+            index={i}
+            showSheen={isDesktopQuality}
+            setGroupRef={(el) => {
+              groupRefs.current[i] = el;
+            }}
+            setSheenRef={(mat) => {
+              sheenRefs.current[i] = mat;
+            }}
+          />
+        ))}
+      </Suspense>
+
+      <ShelfScissorRenderer
+        booksCount={books.length}
+        slotRefs={slotRefs}
+        groupRefs={groupRefs}
+        sheenRefs={sheenRefs}
+        hoveredIndex={hoveredIndex}
+        scrollX={scrollX}
+        active={!paused}
+        isMobile={!isDesktopQuality}
+        onMobileFocusChange={onMobileFocusChange}
+      />
+    </Canvas>
   );
 }

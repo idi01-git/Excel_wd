@@ -10,8 +10,13 @@ function getPrismaClient(): PrismaClient {
         (globalForPrisma.prisma as any).$disconnect?.();
       } catch {}
     }
+    const devLogs: ('query' | 'error' | 'warn')[] =
+      process.env.PRISMA_LOG_QUERIES === 'true'
+        ? ['query', 'error', 'warn']
+        : ['error', 'warn'];
+
     globalForPrisma.prisma = new PrismaClient({
-      log: process.env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
+      log: process.env.NODE_ENV === 'development' ? devLogs : ['error'],
     });
   }
   return globalForPrisma.prisma;

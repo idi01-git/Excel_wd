@@ -582,17 +582,25 @@ export function makeCoverTexture(
   };
 
   // If already loaded in cache, draw synchronously right now
+  const optimizedCoverUrl = book.coverImage ? getOptimizedCoverUrl(book.coverImage, 800) : '';
   let drawnFromCache = false;
-  if (book.coverImage && BOOK_IMAGE_CACHE.has(book.coverImage)) {
-    const cached = BOOK_IMAGE_CACHE.get(book.coverImage)!;
-    if (cached.complete && cached.naturalWidth > 0) {
-      drawCoverImg(cached);
-      drawnFromCache = true;
-    }
+  const cachedImg =
+    (optimizedCoverUrl ? BOOK_IMAGE_CACHE.get(optimizedCoverUrl) : undefined) ||
+    (book.coverImage ? BOOK_IMAGE_CACHE.get(book.coverImage) : undefined);
+  if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
+    drawCoverImg(cachedImg);
+    drawnFromCache = true;
   }
 
   if (!drawnFromCache) {
-    renderProceduralCoverContent(ctx, book, W, H, foil);
+    if (book.coverImage) {
+      // Hold matching cloth board tone while cover image finishes decoding
+      ctx.fillStyle = book.coverColor;
+      ctx.fillRect(0, 0, W, H);
+      drawClothWeave(ctx, W, H, 0.05);
+    } else {
+      renderProceduralCoverContent(ctx, book, W, H, foil);
+    }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -601,8 +609,8 @@ export function makeCoverTexture(
   tex.needsUpdate = true;
 
   // Asynchronous backup load in case not yet cached
-  if (book.coverImage && !drawnFromCache) {
-    preloadBookImage(getOptimizedCoverUrl(book.coverImage, 800)).then((img) => {
+  if (optimizedCoverUrl && !drawnFromCache) {
+    preloadBookImage(optimizedCoverUrl).then((img) => {
       if (img.complete && img.naturalWidth > 0) {
         drawCoverImg(img);
         tex.needsUpdate = true;

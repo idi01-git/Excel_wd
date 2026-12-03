@@ -465,37 +465,6 @@ function CardFace({
         </>
       )}
 
-      {/* Top Header: ONLY Excelsior text */}
-      <div className="relative z-10">
-        <div
-          className="uppercase leading-none"
-          style={{
-            fontSize: 10,
-            letterSpacing: "0.26em",
-            fontWeight: 600,
-            color: card.accent,
-            opacity: 0.95,
-          }}
-        >
-          EXCELSIOR
-        </div>
-      </div>
-
-      {/* Bottom Footer: ONLY Writer / Author name */}
-      <div className="relative z-10">
-        <div
-          className="uppercase leading-tight font-medium"
-          style={{
-            fontSize: 11,
-            letterSpacing: "0.14em",
-            color: card.accent,
-            textShadow: "0 1px 3px rgba(0,0,0,0.6)",
-          }}
-        >
-          {card.writer}
-        </div>
-      </div>
-
       {/* Noise texture */}
       <div
         aria-hidden
@@ -1432,6 +1401,8 @@ export type HeroCardInput = {
   accent?: string;
 };
 
+let hasPlayedCardwallEntrance = false;
+
 export default function Cardwall({
   heroCards = [],
   startEntrance = true,
@@ -1659,7 +1630,7 @@ export default function Cardwall({
   }, [measure]);
 
   // Entrance animation (Helical sky formation -> resting deck)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (entrancePlayedRef.current || centers.length === 0) return;
 
     const validEntranceEls = entranceRefs.current.filter((el) => el !== null);
@@ -1667,6 +1638,85 @@ export default function Cardwall({
     const mobileEntrance = typeof window !== "undefined" && window.innerWidth <= MOBILE_BREAKPOINT;
     const tagline = sectionRef.current?.querySelectorAll("[data-reveal-tagline]");
     const meta = sectionRef.current?.querySelectorAll("[data-reveal-meta]");
+
+    // Returning to "/" from another page: smooth 0.5s bottom-up glide of the
+    // whole deck container (1 GPU layer, zero 42-card stutter) + typography rise.
+    const visitedInTab =
+      hasPlayedCardwallEntrance ||
+      (typeof window !== "undefined" && Boolean((window as any).__excelsiorHeroPlayed));
+
+    if (visitedInTab) {
+      entrancePlayedRef.current = true;
+      const deckEl = deckPerspectiveRef.current;
+
+      if (deckEl) {
+        gsap.set(deckEl, { y: 48, opacity: 0, force3D: true });
+      }
+      if (letters && letters.length > 0) {
+        gsap.set(letters, { y: 20, opacity: 0, force3D: true });
+      }
+      if (tagline && tagline.length > 0) {
+        gsap.set(tagline, { y: 14, opacity: 0, force3D: true });
+      }
+      if (meta && meta.length > 0) {
+        gsap.set(meta, { y: 14, opacity: 0, force3D: true });
+      }
+
+      const rafId = requestAnimationFrame(() => {
+        const tl = gsap.timeline({
+          onComplete: () => {
+            entranceSettledRef.current = true;
+            markCardwallSettled();
+          },
+        });
+
+        if (deckEl) {
+          tl.to(
+            deckEl,
+            {
+              y: 0,
+              opacity: 1,
+              duration: 0.55,
+              ease: "power3.out",
+              force3D: true,
+              clearProps: "opacity",
+            },
+            0
+          );
+        }
+        if (letters && letters.length > 0) {
+          tl.to(
+            letters,
+            {
+              y: 0,
+              opacity: 1,
+              duration: 0.5,
+              ease: "power3.out",
+              stagger: 0.018,
+              force3D: true,
+              clearProps: "transform,opacity",
+            },
+            0.04
+          );
+        }
+        if (tagline && tagline.length > 0) {
+          tl.to(
+            tagline,
+            { y: 0, opacity: 1, duration: 0.45, ease: "power3.out", clearProps: "transform,opacity" },
+            0.1
+          );
+        }
+        if (meta && meta.length > 0) {
+          tl.to(
+            meta,
+            { y: 0, opacity: 1, duration: 0.45, ease: "power3.out", clearProps: "transform,opacity" },
+            0.14
+          );
+        }
+      });
+
+      return () => cancelAnimationFrame(rafId);
+    }
 
     // Frame 1: Pre-position all elements in their initial ready state
     if (validEntranceEls.length > 0) {
@@ -1693,6 +1743,10 @@ export default function Cardwall({
     // Wait until startEntrance is triggered by the preloader completion
     if (!startEntrance) return;
     entrancePlayedRef.current = true;
+    hasPlayedCardwallEntrance = true;
+    if (typeof window !== "undefined") {
+      (window as any).__excelsiorHeroPlayed = true;
+    }
 
     const buildTimeline = () => {
       const tl = gsap.timeline({
@@ -1788,6 +1842,10 @@ export default function Cardwall({
       // Touch interactions are disabled below, so no mobile input needs this loop.
       if (isMobile) {
         running = false;
+        return;
+      }
+      if (lockedIdxRef.current !== null) {
+        animId = requestAnimationFrame(tick);
         return;
       }
       const waveSpeed = 0.0003;

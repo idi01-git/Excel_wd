@@ -6,17 +6,15 @@ import dynamic from 'next/dynamic';
 import { motion, useScroll, useSpring, useTransform } from 'framer-motion';
 import { ArrowRight } from 'lucide-react';
 import { BOOKS, BookData } from '@/components/sections/hardback/hardback-data';
+import { preloadBookImage } from '@/components/sections/hardback/hardback-textures';
+import { getOptimizedCoverUrl } from '@/lib/image-optimization';
 
-// Dynamically load the 3D Book Card with client-only canvas.
-// The chunk is warmed by the HomePreloader before the hero runs, so this
-// boundary almost never shows; footprint is held either way (no layout shift).
-const Book3DCard = dynamic(
-  () => import('./Book3DCard').then((mod) => mod.Book3DCard),
+// Dynamically load the single shared 3D Book Shelf Canvas (1 WebGL context for all 5 books).
+const BookShelfCanvas = dynamic(
+  () => import('./Book3DCard').then((mod) => mod.BookShelfCanvas),
   {
     ssr: false,
-    loading: () => (
-      <div className="h-117.5 w-75 md:h-130 md:w-82.5 shrink-0" aria-hidden />
-    ),
+    loading: () => null,
   }
 );
 
@@ -31,17 +29,19 @@ export default function LibraryShelf({
 }) {
   const sectionRef = useRef<HTMLElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
+  const slotRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [maxX, setMaxX] = useState<number>(DEFAULT_SHELF_SCROLL);
   const [totalLibraryCount, setTotalLibraryCount] = useState<number>(initialLibraryCount ?? 62);
   const [totalPicksCount, setTotalPicksCount] = useState<number>(initialBooks ? initialBooks.length : BOOKS.length);
   const [featuredBooks, setFeaturedBooks] = useState<BookData[]>(() =>
     initialBooks && initialBooks.length > 0 ? initialBooks.slice(0, 5) : BOOKS.slice(0, 5)
   );
-  // Keep below-the-fold WebGL out of the initial mobile workload. Cards are
-  // introduced one at a time before the shelf enters view, avoiding a burst of
-  // five WebGL contexts compiling shaders in the same frame.
-  const [mountedBooks, setMountedBooks] = useState(0);
-  // WebGL render loops are parked whenever the shelf is off-screen.
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [mobileFocusedIndex, setMobileFocusedIndex] = useState<number | null>(null);
+  const [isOutroHovered, setIsOutroHovered] = useState(false);
+  // Single shared WebGL context mounted once the shelf approaches view or browser is idle.
+  const [canvasMounted, setCanvasMounted] = useState(false);
+  // WebGL render loop is parked whenever the shelf is off-screen.
   const [shelfActive, setShelfActive] = useState(false);
 
 
@@ -53,8 +53,15 @@ export default function LibraryShelf({
     const activate = () => {
       if (ready) return;
       ready = true;
-      setMountedBooks((current) => Math.max(current, 1));
+      setCanvasMounted(true);
     };
+
+    // Preload featured book covers immediately so textures draw synchronously
+    featuredBooks.forEach((book) => {
+      if (book.coverImage) {
+        void preloadBookImage(getOptimizedCoverUrl(book.coverImage, 800));
+      }
+    });
 
     const mountObserver = new IntersectionObserver(
       (entries) => {
@@ -63,10 +70,18 @@ export default function LibraryShelf({
           mountObserver.disconnect();
         }
       },
-      { rootMargin: '50% 0px 50% 0px' }
+      { rootMargin: '200% 0px 200% 0px' }
     );
     mountObserver.observe(section);
 
+    // Also warm during browser idle time so fast scrollers never see empty slots
+    let idleId: number | undefined;
+    let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+    if (typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(() => activate(), { timeout: 1500 });
+    } else {
+      fallbackTimer = globalThis.setTimeout(activate, 800);
+    }
 
     const activeObserver = new IntersectionObserver(
       ([entry]) => setShelfActive(entry.isIntersecting),
@@ -77,18 +92,14 @@ export default function LibraryShelf({
     return () => {
       mountObserver.disconnect();
       activeObserver.disconnect();
+      if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
+      if (fallbackTimer !== undefined) {
+        globalThis.clearTimeout(fallbackTimer);
+      }
     };
-  }, [featuredBooks.length]);
-
-  useEffect(() => {
-    if (mountedBooks === 0 || mountedBooks >= featuredBooks.length) return;
-
-    const timer = window.setTimeout(() => {
-      setMountedBooks((current) => Math.min(featuredBooks.length, current + 1));
-    }, 300);
-
-    return () => window.clearTimeout(timer);
-  }, [featuredBooks.length, mountedBooks]);
+  }, [featuredBooks]);
   // Fetch dynamic library volume count and picks count only if not provided by server
   useEffect(() => {
     if (initialBooks && initialBooks.length > 0 && initialLibraryCount !== undefined) return;
@@ -103,7 +114,7 @@ export default function LibraryShelf({
           setTotalLibraryCount(data.total);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     if (!initialBooks || initialBooks.length === 0) {
       fetch('/api/editors-shelf')
@@ -115,7 +126,7 @@ export default function LibraryShelf({
             setFeaturedBooks(data.items.slice(0, 5));
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
 
     return () => {
@@ -189,39 +200,58 @@ export default function LibraryShelf({
           }}
         />
 
+        {/* Single shared WebGL Canvas for all 5 3D books */}
+        {canvasMounted && (
+          <div className="pointer-events-none absolute inset-0 z-10">
+            <BookShelfCanvas
+              books={featuredBooks}
+              slotRefs={slotRefs}
+              hoveredIndex={hoveredIndex}
+              scrollX={x}
+              paused={!shelfActive}
+              onMobileFocusChange={setMobileFocusedIndex}
+            />
+          </div>
+        )}
+
         {/* Horizontal scroll track */}
         <motion.div
           ref={trackRef}
           style={{ x }}
-          className="flex w-max items-center gap-8 pl-6 pr-6 will-change-transform md:gap-12 md:pl-12 md:pr-10"
+          className="relative z-20 flex w-max items-center gap-8 pl-6 pr-6 will-change-transform md:gap-12 md:pl-12 md:pr-10"
         >
           {/* Intro panel */}
-          <div className="mt-[12vh] w-[85vw] shrink-0 self-start sm:w-[65vw] md:mt-0 md:w-[44vw] md:self-auto lg:w-[36vw] flex flex-col justify-center pr-4">
-            <h2 className="font-display text-[clamp(2.6rem,5.5vw,5rem)] font-medium leading-[0.95] tracking-[-0.03em] text-foreground">
+          <div className="relative z-20 w-[86vw] shrink-0 sm:w-[65vw] md:w-[44vw] lg:w-[36vw] flex flex-col justify-center pr-2 sm:pr-4">
+            <h2 className="font-display text-[clamp(2.5rem,5.5vw,5rem)] font-medium leading-[0.95] tracking-[-0.03em] text-foreground">
               The society
               <br />
               <em className="font-normal italic">library.</em>
             </h2>
-            <p className="mt-6 max-w-md text-sm md:text-base leading-relaxed text-muted-foreground">
+            <p className="mt-4 sm:mt-6 max-w-md text-[14px] sm:text-base leading-relaxed text-muted-foreground">
               A curated collection of verse, criticism, and enduring strategy.
               Explore the clothbound volumes on the Editor’s Shelf, check a
               spine’s whereabouts, or request a borrow from the physical library.
             </p>
-            <div className="mt-8 flex flex-wrap items-center gap-3.5">
+            <div className="mt-6 sm:mt-8 flex flex-nowrap items-center gap-2.5 sm:gap-3.5">
               <motion.div
                 whileHover={{ scale: 1.04, y: -1 }}
                 whileTap={{ scale: 0.96 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 25 }}
+                className="shrink-0"
               >
                 <Link
                   href="/editors-shelf"
-                  className="group relative inline-flex items-center gap-2 rounded-full bg-foreground px-6 py-3 font-mono text-[11px] uppercase tracking-[0.2em] text-background overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-300"
+                  className="group relative inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-foreground px-5 py-2.5 sm:px-6 sm:py-3 font-sans text-[13px] sm:text-sm font-medium tracking-normal text-background overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-300"
                 >
                   <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 ease-in-out bg-linear-to-r from-transparent via-white/20 dark:via-black/20 to-transparent pointer-events-none" />
-                  <span className="relative z-10">Editor’s Shelf</span>
+                  <span className="relative z-10">
+                    <span className="sm:hidden">Shelf</span>
+                    <span className="hidden sm:inline">Editor’s Shelf</span>
+                  </span>
                   <ArrowRight
-                    size={13}
-                    className="relative z-10 transition-transform duration-300 ease-out group-hover:translate-x-1"
+                    size={12}
+                    strokeWidth={1.85}
+                    className="relative z-10 shrink-0 transition-transform duration-300 ease-out group-hover:translate-x-1"
                   />
                 </Link>
               </motion.div>
@@ -230,63 +260,85 @@ export default function LibraryShelf({
                 whileHover={{ scale: 1.04, y: -1 }}
                 whileTap={{ scale: 0.96 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 25 }}
+                className="shrink-0"
               >
                 <Link
                   href="/community/library"
-                  className="group relative inline-flex items-center gap-2 rounded-full border border-border/80 bg-background/50 backdrop-blur-xs px-6 py-3 font-mono text-[11px] uppercase tracking-[0.2em] text-foreground transition-colors duration-200 hover:border-foreground/60 hover:bg-foreground/4"
+                  className="group relative inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-foreground/20 dark:border-foreground/25 bg-transparent px-5 py-2.5 sm:px-6 sm:py-3 font-sans text-[13px] sm:text-sm font-medium tracking-normal text-foreground transition-colors duration-200 hover:border-foreground/60 hover:bg-foreground/4"
                 >
-                  <span>Explore Library</span>
+                  <span>
+                    <span className="sm:hidden">Library</span>
+                    <span className="hidden sm:inline">Explore Library</span>
+                  </span>
                   <ArrowRight
-                    size={13}
-                    className="opacity-60 transition-all duration-300 ease-out group-hover:opacity-100 group-hover:translate-x-1"
+                    size={12}
+                    strokeWidth={1.75}
+                    className="shrink-0 opacity-65 transition-all duration-300 ease-out group-hover:opacity-100 group-hover:translate-x-1"
                   />
                 </Link>
               </motion.div>
             </div>
-            <p className="mt-8 font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
-              {totalLibraryCount} Books in Library · {totalPicksCount} Excelsior’s Picks
-            </p>
+            <div className="mt-6 sm:mt-7 pt-4 border-t border-border/60 max-w-xs sm:max-w-sm">
+              <p className="whitespace-nowrap font-mono text-[9.5px] sm:text-[10px] uppercase tracking-[0.16em] sm:tracking-[0.22em] text-muted-foreground">
+                {totalLibraryCount} Books in Library · {totalPicksCount} Excelsior’s Picks
+              </p>
+            </div>
           </div>
 
-          {/* 5 Featured Books (Dynamic Top 5 from Editor's Shelf) — plain footprint
-              spacers hold layout; WebGL volumes mount progressively so shader
-              compilation never stutters the scroll */}
-          {featuredBooks.map((book, i) =>
-            i < mountedBooks ? (
-              <Book3DCard key={book.id || `feat-${i}`} book={book} index={i} paused={!shelfActive} />
-            ) : (
-              <div
-                key={book.id || `feat-${i}`}
-                aria-hidden
-                className="h-117.5 w-75 md:h-130 md:w-82.5 shrink-0"
-              />
-            )
-          )}
+          {/* 5 Featured Books (Dynamic Top 5 from Editor's Shelf) rendered into
+              the single shared WebGL canvas using each slot's bounding rect */}
+          {featuredBooks.map((book, i) => (
+            <div
+              key={book.id || `feat-${i}`}
+              ref={(el) => {
+                slotRefs.current[i] = el;
+              }}
+              className="group relative block h-117.5 w-75 shrink-0 md:h-130 md:w-82.5 select-none"
+              onMouseEnter={() => setHoveredIndex(i)}
+              onMouseLeave={() => setHoveredIndex((prev) => (prev === i ? null : prev))}
+            >
+              <Link
+                href="/editors-shelf"
+                className="relative block w-full h-full"
+                aria-label={`${book.title} by ${book.author} — view 3D volume`}
+              >
+                <div
+                  aria-hidden
+                  className={`absolute -bottom-5 left-1/2 h-8 w-[72%] -translate-x-1/2 rounded-[100%] bg-black/45 blur-xl transition-all duration-700 ease-out ${hoveredIndex === i || mobileFocusedIndex === i
+                    ? 'scale-110 opacity-70 blur-2xl'
+                    : 'scale-95 opacity-35'
+                    }`}
+                />
+              </Link>
+            </div>
+          ))}
 
           {/* Outro (Circular Arrow Button connecting to Library) */}
           <div className="flex w-[14vw] min-w-25 max-w-40 shrink-0 items-center justify-center pl-2 pr-4">
             <Link
               href="/community/library"
+              onMouseEnter={() => setIsOutroHovered(true)}
+              onMouseLeave={() => setIsOutroHovered(false)}
               className="relative block outline-none"
               aria-label="Explore more in library"
             >
               <motion.div
-                initial="rest"
-                whileHover="hover"
-                animate="rest"
-                variants={{
-                  rest: { scale: 1 },
-                  hover: { scale: 1.1 },
-                }}
-                transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-                className="group relative flex h-14 w-14 md:h-16 md:w-16 items-center justify-center rounded-full border border-border bg-background/90 text-foreground transition-colors duration-300 hover:border-foreground hover:bg-foreground hover:text-background shadow-sm hover:shadow-md cursor-pointer overflow-hidden"
+                animate={{ scale: isOutroHovered ? 1.12 : 1.0 }}
+                whileTap={{ scale: 0.94 }}
+                transition={{ type: 'spring', stiffness: 340, damping: 22 }}
+                className={`relative flex h-14 w-14 md:h-16 md:w-16 items-center justify-center rounded-full border transition-colors duration-300 shadow-sm hover:shadow-md cursor-pointer overflow-hidden ${isOutroHovered
+                  ? 'border-foreground bg-foreground text-background'
+                  : 'border-border bg-background/90 text-foreground'
+                  }`}
               >
                 <motion.div
-                  variants={{
-                    rest: { rotate: 0, scale: 1, x: 0, y: 0 },
-                    hover: { rotate: -45, scale: 1.15, x: 1, y: -1 },
+                  animate={{
+                    rotate: isOutroHovered ? -45 : 0,
+                    scale: isOutroHovered ? 1.15 : 1.0,
+                    x: isOutroHovered ? 1 : 0,
+                    y: isOutroHovered ? -1 : 0,
                   }}
-                  transition={{ type: 'spring', stiffness: 280, damping: 18 }}
+                  transition={{ type: 'spring', stiffness: 300, damping: 20 }}
                   className="flex items-center justify-center pointer-events-none"
                 >
                   <ArrowRight size={30} strokeWidth={1.8} />

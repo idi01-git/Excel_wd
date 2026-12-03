@@ -13,6 +13,7 @@ import {
   useSpring,
 } from 'motion/react';
 import { ArrowUpRight, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { useLenis } from 'lenis/react';
 import { Eyebrow, FadeUp, RevealWords, EASE } from './primitives';
 import { restoreChromeFromModal, yieldChromeToModal } from '@/lib/cardwall-events';
 import { getOptimizedGalleryUrl, getOptimizedThumbnailUrl } from '@/lib/image-optimization';
@@ -95,9 +96,8 @@ function ArchiveActionButton() {
             x: isHovered ? -3 : 0,
           }}
           transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-          className={`inline-block transition-colors duration-200 ${
-            isHovered ? 'text-foreground' : 'text-muted-foreground'
-          }`}
+          className={`inline-block transition-colors duration-200 ${isHovered ? 'text-foreground' : 'text-muted-foreground'
+            }`}
         >
           Enter the archive
         </motion.span>
@@ -109,11 +109,10 @@ function ArchiveActionButton() {
           scale: isHovered ? 1.12 : 1.0,
         }}
         transition={{ type: 'spring', stiffness: 340, damping: 22 }}
-        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border md:h-12 md:w-12 shadow-sm transition-colors duration-300 ${
-          isHovered
-            ? 'bg-foreground text-background border-foreground'
-            : 'bg-transparent text-foreground border-border'
-        }`}
+        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border md:h-12 md:w-12 shadow-sm transition-colors duration-300 ${isHovered
+          ? 'bg-foreground text-background border-foreground'
+          : 'bg-transparent text-foreground border-border'
+          }`}
       >
         <motion.div
           animate={{
@@ -131,6 +130,8 @@ function ArchiveActionButton() {
 }
 
 export default function GalleryStrip() {
+  const sectionRef = useRef<HTMLElement>(null);
+  const lenis = useLenis();
   const [items, setItems] = useState<GalleryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [displayLimit, setDisplayLimit] = useState(6);
@@ -179,11 +180,14 @@ export default function GalleryStrip() {
   }
 
   return (
-    <section className="relative w-full bg-background px-6 pt-12 pb-24 md:px-10 md:pt-16 md:pb-32 font-sans overflow-hidden">
+    <section
+      ref={sectionRef}
+      className="relative w-full bg-background px-6 pt-12 pb-24 md:px-10 md:pt-16 md:pb-32 font-sans overflow-hidden"
+    >
       <div className="mx-auto max-w-7xl">
         {/* Header */}
-        <div className="mb-12 flex flex-wrap items-end justify-between gap-6 md:mb-16">
-          <div>
+        <div className="mb-12 flex flex-nowrap items-end justify-between gap-3 sm:gap-6 md:mb-16">
+          <div className="min-w-0">
             <FadeUp>
               <Eyebrow>Fragments · The Archive</Eyebrow>
             </FadeUp>
@@ -199,55 +203,87 @@ export default function GalleryStrip() {
         </div>
 
         {/* ── PHOTO WALL MASONRY (ACCOMMODATES ALL RESOLUTIONS SEAMLESSLY) ── */}
-        <div className="columns-1 sm:columns-2 lg:columns-3 gap-5 sm:gap-6 md:gap-8 *:mb-5 sm:*:mb-6 md:*:mb-8">
-          {visible.map((item, i) => (
-            <GalleryTile
-              key={item.id}
-              item={item}
-              index={i}
-              reduce={!!reduce}
-              onOpen={() => setActiveId(item.id)}
-            />
-          ))}
-        </div>
+        <motion.div
+          layout={!reduce}
+          transition={{ layout: { duration: 0.45, ease: EASE } }}
+          className="columns-1 sm:columns-2 lg:columns-3 gap-5 sm:gap-6 md:gap-8 *:mb-5 sm:*:mb-6 md:*:mb-8"
+        >
+          <AnimatePresence mode="popLayout" initial={false}>
+            {visible.map((item, i) => (
+              <GalleryTile
+                key={item.id}
+                item={item}
+                index={i}
+                reduce={!!reduce}
+                onOpen={() => setActiveId(item.id)}
+              />
+            ))}
+          </AnimatePresence>
+        </motion.div>
 
         {/* ── SHOW MORE / EXPAND ACTION ── */}
         {items.length > 6 && (
           <FadeUp delay={0.2} className="mt-12 flex flex-col sm:flex-row items-center justify-center gap-4">
             {hasMore ? (
-              <button
+              <motion.button
                 type="button"
+                whileHover={reduce ? undefined : { scale: 1.04, y: -1 }}
+                whileTap={reduce ? undefined : { scale: 0.96 }}
+                transition={{ type: 'spring', stiffness: 400, damping: 25 }}
                 onClick={() => setDisplayLimit((prev) => Math.min(prev + 6, items.length))}
-                className="group relative inline-flex items-center gap-3 rounded-full border border-neutral-300 dark:border-neutral-700 bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 px-8 py-3.5 text-xs font-mono font-bold uppercase tracking-[0.2em] shadow-md hover:bg-neutral-800 dark:hover:bg-neutral-100 active:scale-[0.98] transition-all cursor-pointer"
+                className="group relative inline-flex items-center gap-2.5 overflow-hidden rounded-full border border-neutral-300 dark:border-neutral-700 bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 px-6 py-3 text-xs font-mono font-bold uppercase tracking-[0.2em] shadow-sm hover:shadow-md transition-shadow duration-300 cursor-pointer"
               >
-                <span>Show More Moments</span>
-                <span className="text-[10px] opacity-70 font-mono">
-                  ({items.length - displayLimit} remaining)
-                </span>
+                <span className="pointer-events-none absolute inset-0 -translate-x-full bg-linear-to-r from-transparent via-white/20 dark:via-black/20 to-transparent transition-transform duration-700 ease-in-out group-hover:translate-x-full" />
+                <span className="relative z-10">Next Page</span>
                 <motion.span
-                  animate={{ y: [0, 2, 0] }}
+                  animate={reduce ? undefined : { y: [0, 2, 0] }}
                   transition={{ repeat: Infinity, duration: 1.5, ease: 'easeInOut' }}
+                  className="relative z-10"
                 >
                   ↓
                 </motion.span>
-              </button>
+              </motion.button>
             ) : (
-              <div className="flex flex-wrap items-center justify-center gap-4">
-                <button
+              <div className="flex flex-wrap items-center justify-center gap-3.5">
+                <motion.button
                   type="button"
-                  onClick={() => setDisplayLimit(6)}
-                  className="inline-flex items-center gap-2 rounded-full border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-800 dark:text-neutral-200 px-6 py-3 text-xs font-mono font-bold uppercase tracking-[0.2em] hover:bg-neutral-100 dark:hover:bg-neutral-850 active:scale-[0.98] transition-all cursor-pointer"
+                  whileHover={reduce ? undefined : { scale: 1.04, y: -1 }}
+                  whileTap={reduce ? undefined : { scale: 0.96 }}
+                  transition={{ type: 'spring', stiffness: 400, damping: 25 }}
+                  onClick={() => {
+                    setDisplayLimit(6);
+                    if (sectionRef.current) {
+                      if (lenis) {
+                        lenis.scrollTo(sectionRef.current, { offset: -40, duration: 0.85 });
+                      } else {
+                        sectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }
+                    }
+                  }}
+                  className="group inline-flex items-center gap-2 rounded-full border border-border/80 bg-background/60 backdrop-blur-xs px-6 py-3 text-xs font-mono font-bold uppercase tracking-[0.2em] text-foreground transition-colors duration-200 hover:border-foreground/60 hover:bg-foreground/5 cursor-pointer"
                 >
-                  <span>Show Less</span>
-                  <span>↑</span>
-                </button>
-                <Link
-                  href="/community/gallery"
-                  className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-[0.2em] text-muted-foreground hover:text-foreground transition underline underline-offset-4"
+                  <span>Prev Page</span>
+                  <span className="opacity-70 transition-all duration-300 ease-out group-hover:opacity-100 group-hover:-translate-y-0.5">
+                    ↑
+                  </span>
+                </motion.button>
+                <motion.div
+                  whileHover={reduce ? undefined : { scale: 1.04, y: -1 }}
+                  whileTap={reduce ? undefined : { scale: 0.96 }}
+                  transition={{ type: 'spring', stiffness: 400, damping: 25 }}
                 >
-                  <span>Enter Full Visual Archive</span>
-                  <ArrowUpRight size={14} />
-                </Link>
+                  <Link
+                    href="/community/gallery"
+                    className="group relative inline-flex items-center gap-2 overflow-hidden rounded-full bg-foreground px-6 py-3 text-xs font-mono font-bold uppercase tracking-[0.2em] text-background shadow-sm hover:shadow-md transition-shadow duration-300"
+                  >
+                    <span className="pointer-events-none absolute inset-0 -translate-x-full bg-linear-to-r from-transparent via-white/20 dark:via-black/20 to-transparent transition-transform duration-700 ease-in-out group-hover:translate-x-full" />
+                    <span className="relative z-10">Archive</span>
+                    <ArrowUpRight
+                      size={14}
+                      className="relative z-10 transition-transform duration-300 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                    />
+                  </Link>
+                </motion.div>
               </div>
             )}
           </FadeUp>
@@ -306,16 +342,19 @@ function GalleryTile({
   return (
     <motion.figure
       ref={ref}
-      initial={reduce ? undefined : { opacity: 0, y: 36, scale: 0.98 }}
+      layout={!reduce}
+      initial={reduce ? undefined : { opacity: 0, y: 28, scale: 0.98 }}
       animate={
         reduce || inView
           ? { opacity: 1, y: 0, scale: 1 }
-          : { opacity: 0, y: 36, scale: 0.98 }
+          : { opacity: 0, y: 28, scale: 0.98 }
       }
+      exit={reduce ? undefined : { opacity: 0, scale: 0.96, transition: { duration: 0.25, ease: EASE } }}
       whileHover={reduce ? undefined : { y: -8 }}
       transition={{
+        layout: { duration: 0.45, ease: EASE },
         y: { type: 'spring', stiffness: 220, damping: 24, mass: 0.6 },
-        opacity: { duration: 0.85, ease: [0.16, 1, 0.3, 1], delay: inView ? Math.min((index % 8) * 0.06, 0.36) : 0 },
+        opacity: { duration: 0.7, ease: [0.16, 1, 0.3, 1], delay: inView ? Math.min((index % 6) * 0.05, 0.25) : 0 },
       }}
       className="group break-inside-avoid"
     >
@@ -325,7 +364,7 @@ function GalleryTile({
           setIsHovered(true);
           handlePointerMove(e);
           const v = videoRef.current;
-          if (v) void v.play().catch(() => {});
+          if (v) void v.play().catch(() => { });
         }}
         onPointerMove={handlePointerMove}
         onPointerLeave={() => {

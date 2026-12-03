@@ -59,7 +59,7 @@ export function RevealWords({
         <span
           key={`${word}-${i}`}
           aria-hidden
-          className="inline-block overflow-hidden pb-[0.12em] -mb-[0.12em] align-bottom"
+          className="inline-block overflow-hidden pb-[0.12em] mb-[-0.12em] align-bottom"
         >
           <motion.span
             className={`inline-block ${show && !reduce && !revealComplete ? 'will-change-transform' : ''}`}
