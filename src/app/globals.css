@@ -741,9 +741,33 @@ body {
   animation: marquee-x 45s linear infinite;
 }
 
+@keyframes reveal-word-up {
+  from {
+    transform: translate3d(0, 115%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.reveal-word-hidden {
+  transform: translate3d(0, 115%, 0);
+}
+
+.reveal-word-enter {
+  animation: reveal-word-up 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  backface-visibility: hidden;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-marquee {
     animation: none;
+  }
+
+  .reveal-word-hidden,
+  .reveal-word-enter {
+    animation: none;
+    transform: none;
   }
 }
 

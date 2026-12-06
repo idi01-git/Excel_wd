@@ -1711,13 +1711,29 @@ export default function Cardwall({
       }
     };
 
-    const rafId = requestAnimationFrame(() => {
-      void runBake();
-    });
+    let idleId: number | undefined;
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+    if (typeof window.requestIdleCallback === "function") {
+      idleId = window.requestIdleCallback(
+        () => {
+          void runBake();
+        },
+        { timeout: 800 }
+      );
+    } else {
+      timerId = globalThis.setTimeout(() => {
+        void runBake();
+      }, 350);
+    }
 
     return () => {
       cancelled = true;
-      cancelAnimationFrame(rafId);
+      if (idleId !== undefined && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timerId !== undefined) {
+        globalThis.clearTimeout(timerId);
+      }
     };
   }, [cfg, mobileSettled, centers, offscreenCards, visibleCards]);
 

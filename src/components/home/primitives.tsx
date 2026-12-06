@@ -51,7 +51,7 @@ export function RevealWords({
   const reduce = useReducedMotion();
   const show = reduce || inView;
   const [revealComplete, setRevealComplete] = useState(false);
-  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+  const useCssReveal = inView && !reduce && typeof window !== 'undefined' && window.innerWidth < 768;
 
   const words = text.split(' ');
   return (
@@ -62,30 +62,40 @@ export function RevealWords({
           aria-hidden
           className="inline-block overflow-hidden pb-[0.12em] mb-[-0.12em] align-bottom"
         >
-          <motion.span
-            className={`inline-block ${!isMobile && show && !reduce && !revealComplete ? 'will-change-transform' : ''}`}
-            initial={{ y: '115%' }}
-            animate={
-              reduce
-                ? { y: '0%' }
-                : show
+          {useCssReveal ? (
+            <span
+              className="inline-block reveal-word-enter"
+              style={{ animationDelay: `${delay + i * stagger}s` }}
+            >
+              {word}
+              {i < words.length - 1 ? '\u00A0' : ''}
+            </span>
+          ) : (
+            <motion.span
+              className={`inline-block ${show && !reduce && !revealComplete ? 'will-change-transform' : ''}`}
+              initial={{ y: '115%' }}
+              animate={
+                reduce
                   ? { y: '0%' }
-                  : { y: '115%' }
-            }
-            transition={{
-              duration: 0.9,
-              ease: EASE,
-              delay: show ? delay + i * stagger : 0,
-            }}
-            onAnimationComplete={() => {
-              if (show && i === words.length - 1) {
-                setRevealComplete(true);
+                  : show
+                    ? { y: '0%' }
+                    : { y: '115%' }
               }
-            }}
-          >
-            {word}
-            {i < words.length - 1 ? '\u00A0' : ''}
-          </motion.span>
+              transition={{
+                duration: 0.9,
+                ease: EASE,
+                delay: show ? delay + i * stagger : 0,
+              }}
+              onAnimationComplete={() => {
+                if (show && i === words.length - 1) {
+                  setRevealComplete(true);
+                }
+              }}
+            >
+              {word}
+              {i < words.length - 1 ? '\u00A0' : ''}
+            </motion.span>
+          )}
         </span>
       ))}
     </span>
