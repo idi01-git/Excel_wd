@@ -473,21 +473,23 @@ function CardFace({
         </>
       )}
 
-      {/* Specular highlight */}
-      <div
-        ref={setShineRef}
-        aria-hidden
-        className="pointer-events-none absolute inset-0"
-        style={{
-          borderRadius: 14,
-          backgroundImage: `linear-gradient(115deg, transparent 30%, ${card.hue} 50%, transparent 70%)`,
-          backgroundSize: "200% 100%",
-          backgroundPosition: "50% 50%",
-          opacity: 0,
-          mixBlendMode: "screen",
-          willChange: "opacity",
-        }}
-      />
+      {/* Specular highlight (desktop hover only) */}
+      {setShineRef && (
+        <div
+          ref={setShineRef}
+          aria-hidden
+          className="pointer-events-none absolute inset-0"
+          style={{
+            borderRadius: 14,
+            backgroundImage: `linear-gradient(115deg, transparent 30%, ${card.hue} 50%, transparent 70%)`,
+            backgroundSize: "200% 100%",
+            backgroundPosition: "50% 50%",
+            opacity: 0,
+            mixBlendMode: "screen",
+            willChange: "opacity",
+          }}
+        />
+      )}
 
       {/* Static edge gloss */}
       <div
@@ -608,19 +610,26 @@ function ConfigPanel({
    Card Back Component (Refined Literary Back)
    ========================================================================== */
 
-function CardBack({ card }: { card: CardDesign }) {
+function CardBack({ card, isMobile = false }: { card: CardDesign; isMobile?: boolean }) {
+  const backImg =
+    isMobile && card.backImage ? getOptimizedCardwallCoverUrl(card.backImage) : card.backImage;
+
   return (
     <div
       className="relative h-full w-full select-none overflow-hidden flex flex-col justify-between p-[8%]"
       style={{
-        background: card.backImage ? `url(${card.backImage}) center/cover no-repeat` : card.bg,
+        background: backImg
+          ? isMobile
+            ? "#141413"
+            : `url(${backImg}) center/cover no-repeat`
+          : card.bg,
         color: card.accent,
         fontFamily: "var(--font-geist-sans), var(--font-sans), ui-sans-serif, system-ui",
       }}
     >
-      {card.backImage && (
+      {backImg && (
         <img
-          src={card.backImage}
+          src={backImg}
           alt={`${card.title} back`}
           decoding="async"
           className="pointer-events-none absolute inset-0 h-full w-full object-cover"
@@ -1445,6 +1454,8 @@ export default function Cardwall({
   }, [lenis]);
 
   const [cfg, setCfg] = useState<ViewConfig>(DEFAULT_CFG);
+  const [mobileSettled, setMobileSettled] = useState(false);
+  const [offscreenCards, setOffscreenCards] = useState<boolean[]>([]);
   const [detail, setDetail] = useState<DetailState | null>(null);
   const [centers, setCenters] = useState<Array<{ x: number; y: number }>>(() => {
     const cfgInit = DEFAULT_CFG;
@@ -1470,10 +1481,16 @@ export default function Cardwall({
 
   // Warm each unique hero image once using the shared cache from HomePreloader.
   useEffect(() => {
+    const mobileViewport =
+      typeof window !== "undefined" && window.innerWidth <= MOBILE_BREAKPOINT;
     const sources = new Set<string>();
     visibleCards.forEach((card) => {
       if (card.image) sources.add(getOptimizedCardwallCoverUrl(card.image));
-      if (card.backImage) sources.add(card.backImage);
+      if (card.backImage) {
+        sources.add(
+          mobileViewport ? getOptimizedCardwallCoverUrl(card.backImage) : card.backImage
+        );
+      }
     });
 
     sources.forEach((src) => {
@@ -1573,6 +1590,19 @@ export default function Cardwall({
     });
     centersRef.current = projected;
 
+    const nextOffscreen = projected.map(
+      (proj) =>
+        proj.x + CARD_W < -180 ||
+        proj.x - CARD_W > vw + 180 ||
+        proj.y + CARD_H < -180 ||
+        proj.y - CARD_H > vh + 220
+    );
+    setOffscreenCards((prev) =>
+      prev.length === nextOffscreen.length && prev.every((v, idx) => v === nextOffscreen[idx])
+        ? prev
+        : nextOffscreen
+    );
+
     const N = visibleCards.length;
     const dx = projected[N - 1].x - projected[0].x;
     const dy = projected[N - 1].y - projected[0].y;
@@ -1604,7 +1634,9 @@ export default function Cardwall({
 
       const dW = Math.abs(window.innerWidth - lastW);
       const dH = Math.abs(window.innerHeight - lastH);
-      if (dW < 24 && dH < 24) return;
+      // On mobile, ignore vertical-only height changes caused by browser URL bar collapsing
+      if (wantMobile && dW < 24) return;
+      if (!wantMobile && dW < 24 && dH < 24) return;
 
       lastW = window.innerWidth;
       lastH = window.innerHeight;
@@ -1632,6 +1664,17 @@ export default function Cardwall({
     const mobileEntrance = typeof window !== "undefined" && window.innerWidth <= MOBILE_BREAKPOINT;
     const tagline = sectionRef.current?.querySelectorAll("[data-reveal-tagline]");
     const meta = sectionRef.current?.querySelectorAll("[data-reveal-meta]");
+
+    const settleMobileUI = () => {
+      if (!mobileEntrance) return;
+      if (letters && letters.length > 0) {
+        gsap.set(letters, { clearProps: "willChange" });
+      }
+      if (tagline && tagline.length > 0) {
+        gsap.set(tagline, { clearProps: "willChange" });
+      }
+      setMobileSettled(true);
+    };
 
     // Returning to "/" from another page: animate the individual inner entrance wrappers
     // (keeping deckPerspectiveRef at opacity: 1 so preserve-3d NEVER flattens!),
@@ -1662,6 +1705,7 @@ export default function Cardwall({
             delay: 0.04,
             onComplete: () => {
               entranceSettledRef.current = true;
+              settleMobileUI();
               markCardwallSettled();
             },
           });
@@ -1753,6 +1797,7 @@ export default function Cardwall({
         delay: 0.05,
         onComplete: () => {
           entranceSettledRef.current = true;
+          settleMobileUI();
           // Let deferred heavy work (WebGL books, texture pre-generation)
           // start only now that the flight is over.
           markCardwallSettled();
@@ -2108,7 +2153,7 @@ export default function Cardwall({
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
       onPointerDown={handlePointerDown}
-      className="relative h-screen w-full overflow-x-clip overflow-y-visible bg-background text-foreground cursor-default select-none"
+      className="relative h-svh md:h-screen w-full overflow-x-clip overflow-y-visible bg-background text-foreground cursor-default select-none"
     >
       {/* 21. Ambient radial glow */}
       <div
@@ -2187,6 +2232,9 @@ export default function Cardwall({
       >
         {visibleCards.map((card, i) => {
           const center = centers[i] || { x: -9999, y: -9999 };
+          if (cfg === DEFAULT_CFG_MOBILE && mobileSettled && offscreenCards[i]) {
+            return null;
+          }
           const t = i / (visibleCards.length - 1);
           const zOffset = cfg.zNear + t * (cfg.zFar - cfg.zNear);
           const left = center.x - CARD_W / 2;
@@ -2222,7 +2270,7 @@ export default function Cardwall({
                   marginLeft: -94.5,
                   background:
                     "radial-gradient(ellipse 50% 50% at center, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.24) 40%, rgba(0,0,0,0.06) 65%, transparent 80%)",
-                  willChange: "transform, opacity",
+                  willChange: cfg === DEFAULT_CFG_MOBILE ? undefined : "transform, opacity",
                 }}
               />
 
@@ -2235,7 +2283,7 @@ export default function Cardwall({
                   transformStyle: "preserve-3d",
                   transformOrigin: "50% 50%",
                   transform: "translateZ(0)",
-                  willChange: "transform, opacity",
+                  willChange: cfg === DEFAULT_CFG_MOBILE && mobileSettled ? "opacity" : "transform, opacity",
                 }}
               >
                 {/* Flip wrapper */}
@@ -2305,9 +2353,13 @@ export default function Cardwall({
                         >
                           <CardFace
                             card={card}
-                            setShineRef={(el) => {
-                              shineRefs.current[i] = el;
-                            }}
+                            setShineRef={
+                              cfg === DEFAULT_CFG_MOBILE
+                                ? undefined
+                                : (el) => {
+                                    shineRefs.current[i] = el;
+                                  }
+                            }
                           />
                         </div>
 
@@ -2320,7 +2372,7 @@ export default function Cardwall({
                             boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.05)",
                           }}
                         >
-                          <CardBack card={card} />
+                          <CardBack card={card} isMobile={cfg === DEFAULT_CFG_MOBILE} />
                         </div>
 
                         {/* Left edge */}

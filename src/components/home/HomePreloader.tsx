@@ -57,9 +57,11 @@ export default function HomePreloader({ heroCards = [], shelfBooks, onComplete }
       completedRef.current = true;
       markHomeVisitedInTab();
       setVisible(false);
-      // Warm Book3DCard chunk as the curtain begins lifting so early scrollers
-      // never wait on dynamic import download.
-      void import('./Book3DCard').catch(() => {});
+      // On desktop, warm Book3DCard chunk as the curtain begins lifting;
+      // on mobile, defer until onCardwallSettled so Three.js parsing never stutters the flight.
+      if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+        void import('./Book3DCard').catch(() => {});
+      }
 
     // Let the white curtain lift ~60% before launching the 42-card helical flight
     // so both full-screen GPU animations never compete at peak velocity.
