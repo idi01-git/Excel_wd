@@ -2,7 +2,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback, useId } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from 'motion/react';
 import { X, ZoomIn, ZoomOut, RotateCw, Check, Crop, RefreshCcw, Circle, Square, User } from 'lucide-react';
 
 export const ASPECT_RATIOS = {

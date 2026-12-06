@@ -4,7 +4,7 @@ import React, { useRef, useState, useMemo, useEffect, Suspense } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import Link from 'next/link';
-import type { MotionValue } from 'framer-motion';
+import type { MotionValue } from 'motion/react';
 import { BookData, SPINE_WRAP_T } from '@/components/sections/hardback/hardback-data';
 import {
   BOOK_IMAGE_CACHE,

@@ -8,14 +8,29 @@ const nextConfig: NextConfig = {
   experimental: {
     optimizePackageImports: [
       'lucide-react',
-      '@hugeicons/react',
-      '@hugeicons/core-free-icons',
-      'framer-motion',
+      'motion',
       'lodash.throttle',
       '@radix-ui/react-dropdown-menu',
       '@radix-ui/react-popover',
-      '@radix-ui/react-toggle',
     ],
+  },
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+        ],
+      },
+      {
+        source: '/:all*(svg|jpg|jpeg|png|webp|avif|woff2)',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+        ],
+      },
+    ];
   },
   images: {
     formats: ['image/avif', 'image/webp'],

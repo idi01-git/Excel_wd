@@ -129,11 +129,11 @@ function ArchiveActionButton() {
   );
 }
 
-export default function GalleryStrip() {
+export default function GalleryStrip({ initialItems }: { initialItems?: GalleryItem[] }) {
   const sectionRef = useRef<HTMLElement>(null);
   const lenis = useLenis();
-  const [items, setItems] = useState<GalleryItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<GalleryItem[]>(initialItems ?? []);
+  const [loading, setLoading] = useState(initialItems === undefined);
   const [displayLimit, setDisplayLimit] = useState(6);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [isMobile, setIsMobile] = useState(false);
@@ -147,6 +147,7 @@ export default function GalleryStrip() {
   }, []);
 
   useEffect(() => {
+    if (initialItems !== undefined) return;
     let isMounted = true;
     const fetchGallery = async () => {
       try {
@@ -176,7 +177,7 @@ export default function GalleryStrip() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [initialItems]);
 
   const visible = items.slice(0, displayLimit);
   const hasMore = displayLimit < items.length;

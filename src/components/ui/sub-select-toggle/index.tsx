@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { motion, MotionConfig, Transition } from "framer-motion";
+import { motion, MotionConfig, Transition } from 'motion/react';
 
 export interface MenuItem {
   label: string;

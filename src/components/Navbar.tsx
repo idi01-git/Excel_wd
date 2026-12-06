@@ -4,7 +4,7 @@ import { useSession, signOut } from 'next-auth/react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence, LayoutGroup, Variants } from 'framer-motion';
+import { motion, AnimatePresence, LayoutGroup, Variants } from 'motion/react';
 import {
   ArrowUpRight,
   BookOpenIcon,

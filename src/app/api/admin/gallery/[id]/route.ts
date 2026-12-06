@@ -5,6 +5,7 @@ import { GalleryItemType } from '@prisma/client';
 import { requirePermission } from '@/lib/api-auth';
 import { recordAuditEvent } from '@/lib/audit';
 import { deleteImageByUrl } from '@/lib/cloudinary';
+import { revalidatePublicContent } from '@/lib/public-cache';
 
 export async function PUT(
   req: Request,
@@ -58,6 +59,8 @@ export async function PUT(
       request: req,
     });
 
+    revalidatePublicContent('gallery');
+
     return NextResponse.json({ success: true, item: updated });
   } catch (error: any) {
     console.error('Update gallery item error:', error);
@@ -94,6 +97,8 @@ export async function DELETE(
       entityId: id,
       request: req,
     });
+
+    revalidatePublicContent('gallery');
 
     return NextResponse.json({ success: true });
   } catch (error: any) {

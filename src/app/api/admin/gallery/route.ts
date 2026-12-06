@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { GalleryItemType } from '@prisma/client';
 import { requirePermission } from '@/lib/api-auth';
 import { recordAuditEvent } from '@/lib/audit';
+import { revalidatePublicContent } from '@/lib/public-cache';
 
 export async function GET() {
   try {
@@ -62,6 +63,8 @@ export async function POST(req: Request) {
       metadata: { type, isFeaturedOnHome },
       request: req,
     });
+
+    revalidatePublicContent('gallery');
 
     return NextResponse.json({ success: true, item: created });
   } catch (error: any) {

@@ -84,11 +84,13 @@ export default function HomePreloader({ heroCards = [], shelfBooks, onComplete }
 
     let cancelled = false;
 
-    // Defer Three.js + shelf book cover warming until after the Cardwall
-    // entrance finishes so heavy JS parsing never stutters the preloader or flight.
+    // On desktop, warm Three.js + shelf book covers once the Cardwall entrance settles;
+    // on mobile, skip eager Three.js JS parsing so scrolling into ManifestoStrip stays instant
+    // (LibraryShelf lazy-loads Book3DCard when the shelf actually approaches view).
     const cancelSettled = onCardwallSettled(() => {
       if (cancelled) return;
-      void import('./Book3DCard').catch(() => { });
+      if (typeof window !== 'undefined' && window.innerWidth < 768) return;
+      void import('./Book3DCard').catch(() => {});
 
       const booksToWarm = (shelfBooks ?? []).slice(0, 5);
       const coverTargets = booksToWarm
@@ -100,7 +102,7 @@ export default function HomePreloader({ heroCards = [], shelfBooks, onComplete }
           .then(({ preloadBookImage }) =>
             Promise.allSettled(coverTargets.map(preloadBookImage))
           )
-          .catch(() => { });
+          .catch(() => {});
       }
     }, 5500);
 

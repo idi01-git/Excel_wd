@@ -51,6 +51,7 @@ export function RevealWords({
   const reduce = useReducedMotion();
   const show = reduce || inView;
   const [revealComplete, setRevealComplete] = useState(false);
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
 
   const words = text.split(' ');
   return (
@@ -62,7 +63,7 @@ export function RevealWords({
           className="inline-block overflow-hidden pb-[0.12em] mb-[-0.12em] align-bottom"
         >
           <motion.span
-            className={`inline-block ${show && !reduce && !revealComplete ? 'will-change-transform' : ''}`}
+            className={`inline-block ${!isMobile && show && !reduce && !revealComplete ? 'will-change-transform' : ''}`}
             initial={{ y: '115%' }}
             animate={
               reduce

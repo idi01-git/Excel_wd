@@ -8,7 +8,7 @@ import React, {
   useMemo,
 } from 'react';
 import gsap from 'gsap';
-import { motion } from 'framer-motion';
+import { motion } from 'motion/react';
 import { ArrowUpRight, X } from 'lucide-react';
 import {
   BOOKS,

@@ -5,7 +5,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { itemToBookData } from '@/lib/editors-shelf-helper';
 import { syncTop5ShelfSnapshots } from '@/lib/shelf-snapshot-generator';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   ArrowLeft,
   Plus,

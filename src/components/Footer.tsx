@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
-import { motion } from 'framer-motion';
+import { motion } from 'motion/react';
 import { Mail, ArrowRight } from 'lucide-react';
 import { onCardwallSettled } from '@/lib/cardwall-events';
 

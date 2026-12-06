@@ -6,7 +6,7 @@ export function revalidatePublicContent(kind: 'home' | 'shelf' | 'events' | 'pub
     shelf: ['/', '/editors-shelf', '/api/editors-shelf'],
     events: ['/', '/events', '/api/events'],
     publications: ['/publications', '/api/publications'],
-    gallery: ['/community/gallery', '/api/community/gallery'],
+    gallery: ['/', '/community/gallery', '/api/community/gallery'],
     achievements: ['/community/achievements', '/api/community/achievements'],
     library: ['/community/library', '/api/library'],
     activities: ['/activities', '/api/activities'],

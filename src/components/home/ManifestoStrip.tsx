@@ -11,7 +11,10 @@ const STATS = [
 
 export default function ManifestoStrip() {
   return (
-    <section className="relative w-full border-t border-border bg-background px-6 pt-16 pb-14 md:px-10 md:pt-20 md:pb-16">
+    <section
+      className="relative w-full border-t border-border bg-background px-6 pt-16 pb-14 md:px-10 md:pt-20 md:pb-16"
+      style={{ contain: 'layout style paint' }}
+    >
       <div className="mx-auto max-w-5xl text-center">
         <FadeUp>
           <Eyebrow className="justify-center">Why we exist</Eyebrow>

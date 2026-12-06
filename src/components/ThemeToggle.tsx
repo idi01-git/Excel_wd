@@ -4,7 +4,7 @@ import { useTheme } from 'next-themes';
 import { SunIcon, MoonIcon } from 'lucide-react';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { flushSync } from 'react-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from 'motion/react';
 
 type ViewTransitionCapableDocument = Document & {
   startViewTransition?: (callback: () => void | Promise<void>) => {

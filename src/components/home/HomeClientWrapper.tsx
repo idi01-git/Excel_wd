@@ -8,7 +8,7 @@ import ManifestoStrip from '@/components/home/ManifestoStrip';
 import EventsIndex from '@/components/home/EventsIndex';
 import LibraryShelf from '@/components/home/LibraryShelf';
 import AlumniVoices from '@/components/home/AlumniVoices';
-import GalleryStrip from '@/components/home/GalleryStrip';
+import GalleryStrip, { type GalleryItem } from '@/components/home/GalleryStrip';
 import type { HeroCardInput } from '@/components/sections/cardwall/Cardwall';
 import type { BookData } from '@/components/sections/hardback/hardback-data';
 
@@ -19,6 +19,7 @@ export default function HomeClientWrapper({
   initialShelfBooks,
   initialShelfSnapshots,
   initialLibraryCount,
+  initialGalleryItems,
 }: {
   initialHeroCards?: HeroCardInput[];
   initialEvents?: any[];
@@ -26,6 +27,7 @@ export default function HomeClientWrapper({
   initialShelfBooks?: BookData[];
   initialShelfSnapshots?: Record<string, string>;
   initialLibraryCount?: number;
+  initialGalleryItems?: GalleryItem[];
 }) {
   const [isReady, setIsReady] = useState(false);
   const lenis = useLenis();
@@ -85,7 +87,7 @@ export default function HomeClientWrapper({
 
           {/* ── 06 · GALLERY FRAGMENTS ── */}
           <div className="section-deferred">
-            <GalleryStrip />
+            <GalleryStrip initialItems={initialGalleryItems} />
           </div>
         </div>
       </div>

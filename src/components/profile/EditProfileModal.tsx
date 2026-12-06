@@ -3,7 +3,7 @@
 import React, { useState, useRef, useEffect, useMemo, ChangeEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from 'motion/react';
 import { X, Upload, Loader2, Camera, Check, ExternalLink, ShieldCheck, AlertCircle, Info } from 'lucide-react';
 import { useLenis } from 'lenis/react';
 import { ImageCropperModal } from '@/components/ui/ImageCropperModal';

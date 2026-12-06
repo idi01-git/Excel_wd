@@ -5,6 +5,7 @@ import HomeClientWrapper from '@/components/home/HomeClientWrapper';
 import type { HeroCardInput } from '@/components/sections/cardwall/Cardwall';
 import { itemToBookData } from '@/lib/editors-shelf-helper';
 import type { BookData } from '@/components/sections/hardback/hardback-data';
+import type { GalleryItem } from '@/components/home/GalleryStrip';
 
 export const revalidate = 86400;
 
@@ -17,6 +18,7 @@ type HomePageData = {
   shelfBooks: BookData[] | undefined;
   shelfSnapshots: Record<string, string> | undefined;
   totalLibraryCount: number;
+  galleryItems: GalleryItem[];
 };
 
 const globalForHomeDevCache = globalThis as unknown as {
@@ -38,15 +40,24 @@ async function loadHomePageData(): Promise<HomePageData> {
   let shelfBooks: BookData[] | undefined = undefined;
   let shelfSnapshots: Record<string, string> | undefined = undefined;
   let totalLibraryCount: number = 62;
+  let galleryItems: GalleryItem[] = [];
 
   try {
-    const [rows, shelfItems, libraryCount] = await Promise.all([
+    const [rows, shelfItems, libraryCount, featuredGallery] = await Promise.all([
       db.siteSetting.findMany({ where: { key: { in: [...KEYS] } } }).catch(() => []),
       db.editorShelfItem.findMany({ orderBy: { displayOrder: 'asc' } }).catch(() => []),
       db.book.count().catch(() => 62),
+      db.galleryItem.findMany({ where: { isFeaturedOnHome: true }, orderBy: { createdAt: 'desc' } }).catch(() => []),
     ]);
 
     totalLibraryCount = libraryCount || 62;
+    galleryItems = featuredGallery.map((item) => ({
+      id: item.id,
+      type: item.type,
+      url: item.url,
+      caption: item.caption,
+      createdAt: item.createdAt.toISOString(),
+    }));
 
     if (shelfItems && shelfItems.length > 0) {
       shelfBooks = shelfItems.map(itemToBookData);
@@ -136,6 +147,7 @@ async function loadHomePageData(): Promise<HomePageData> {
     shelfBooks,
     shelfSnapshots,
     totalLibraryCount,
+    galleryItems,
   };
 
   if (process.env.NODE_ENV === 'development') {
@@ -156,6 +168,7 @@ export default async function RootPage() {
     shelfBooks,
     shelfSnapshots,
     totalLibraryCount,
+    galleryItems,
   } = await loadHomePageData();
 
   return (
@@ -170,6 +183,7 @@ export default async function RootPage() {
         initialShelfBooks={shelfBooks}
         initialShelfSnapshots={shelfSnapshots}
         initialLibraryCount={totalLibraryCount}
+        initialGalleryItems={galleryItems}
       />
     </>
   );
