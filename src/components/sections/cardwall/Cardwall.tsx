@@ -1456,6 +1456,7 @@ export default function Cardwall({
   const [cfg, setCfg] = useState<ViewConfig>(DEFAULT_CFG);
   const [mobileSettled, setMobileSettled] = useState(false);
   const [offscreenCards, setOffscreenCards] = useState<boolean[]>([]);
+  const [mobileBakedUrl, setMobileBakedUrl] = useState<string | null>(null);
   const [detail, setDetail] = useState<DetailState | null>(null);
   const [centers, setCenters] = useState<Array<{ x: number; y: number }>>(() => {
     const cfgInit = DEFAULT_CFG;
@@ -1626,6 +1627,9 @@ export default function Cardwall({
     function onResize() {
       if (!entranceSettledRef.current) return;
       const wantMobile = window.innerWidth <= MOBILE_BREAKPOINT;
+      if (!wantMobile) {
+        setMobileBakedUrl(null);
+      }
       setCfg((prev) => {
         if (wantMobile && prev === DEFAULT_CFG) return DEFAULT_CFG_MOBILE;
         if (!wantMobile && prev === DEFAULT_CFG_MOBILE) return DEFAULT_CFG;
@@ -1640,6 +1644,7 @@ export default function Cardwall({
 
       lastW = window.innerWidth;
       lastH = window.innerHeight;
+      setMobileBakedUrl(null);
 
       clearTimeout(timer);
       timer = setTimeout(() => {
@@ -1653,6 +1658,58 @@ export default function Cardwall({
       clearTimeout(timer);
     };
   }, [measure]);
+
+  // Bake settled mobile Cardwall ribbon into a single cached bitmap via 1-frame offscreen Three.js
+  useEffect(() => {
+    if (cfg !== DEFAULT_CFG_MOBILE || !mobileSettled || !sectionRef.current || centers.length === 0) {
+      return;
+    }
+
+    let cancelled = false;
+    const vw = sectionRef.current.clientWidth;
+    const vh = sectionRef.current.clientHeight;
+    if (vw <= 0 || vh <= 0) return;
+
+    const runBake = async () => {
+      try {
+        const { bakeMobileCardwallSnapshot } = await import("./cardwall-mobile-bake");
+        if (cancelled) return;
+        const url = await bakeMobileCardwallSnapshot({
+          vw,
+          vh,
+          cfg,
+          cards: visibleCards,
+          centers,
+          offscreenCards,
+          cardW: CARD_W,
+          cardH: CARD_H,
+          cardThickness: CARD_THICKNESS,
+          getCoverUrl: getOptimizedCardwallCoverUrl,
+        });
+        if (!url || cancelled) return;
+
+        const img = new Image();
+        img.src = url;
+        if ("decode" in img) {
+          await img.decode().catch(() => {});
+        }
+        if (!cancelled) {
+          setMobileBakedUrl(url);
+        }
+      } catch {
+        // Keep live CSS 3D fallback if WebGL bake fails
+      }
+    };
+
+    const rafId = requestAnimationFrame(() => {
+      void runBake();
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+    };
+  }, [cfg, mobileSettled, centers, offscreenCards, visibleCards]);
 
   // Entrance animation (Helical sky formation -> resting deck)
   useLayoutEffect(() => {
@@ -2218,18 +2275,27 @@ export default function Cardwall({
         </h1>
       </div>
 
-      {/* Deck Perspective Container */}
-      <div
-        ref={deckPerspectiveRef}
-        suppressHydrationWarning
-        className={`pointer-events-none absolute inset-0 ${detail !== null ? "z-500" : "z-200"}`}
-        style={{
-          perspective: cfg.perspective,
-          perspectiveOrigin: `${cfg.originX}% ${cfg.originY}%`,
-          transform: "translateZ(0)",
-          transformStyle: "preserve-3d",
-        }}
-      >
+      {/* Deck Perspective Container (replaced by 1 cached bitmap after mobile entrance settles) */}
+      {cfg === DEFAULT_CFG_MOBILE && mobileBakedUrl ? (
+        <img
+          src={mobileBakedUrl}
+          alt=""
+          aria-hidden
+          decoding="sync"
+          className="pointer-events-none absolute inset-0 z-200 h-full w-full select-none"
+        />
+      ) : (
+        <div
+          ref={deckPerspectiveRef}
+          suppressHydrationWarning
+          className={`pointer-events-none absolute inset-0 ${detail !== null ? "z-500" : "z-200"}`}
+          style={{
+            perspective: cfg.perspective,
+            perspectiveOrigin: `${cfg.originX}% ${cfg.originY}%`,
+            transform: "translateZ(0)",
+            transformStyle: "preserve-3d",
+          }}
+        >
         {visibleCards.map((card, i) => {
           const center = centers[i] || { x: -9999, y: -9999 };
           if (cfg === DEFAULT_CFG_MOBILE && mobileSettled && offscreenCards[i]) {
@@ -2258,21 +2324,23 @@ export default function Cardwall({
                 transform: `translateZ(${zOffset}px)`,
               }}
             >
-              {/* Shadow node */}
-              <div
-                ref={(el) => {
-                  shadowRefs.current[i] = el;
-                }}
-                className="pointer-events-none absolute left-1/2 bottom-0"
-                style={{
-                  width: 189,
-                  height: 24,
-                  marginLeft: -94.5,
-                  background:
-                    "radial-gradient(ellipse 50% 50% at center, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.24) 40%, rgba(0,0,0,0.06) 65%, transparent 80%)",
-                  willChange: cfg === DEFAULT_CFG_MOBILE ? undefined : "transform, opacity",
-                }}
-              />
+              {/* Shadow node (desktop only) */}
+              {cfg !== DEFAULT_CFG_MOBILE && (
+                <div
+                  ref={(el) => {
+                    shadowRefs.current[i] = el;
+                  }}
+                  className="pointer-events-none absolute left-1/2 bottom-0"
+                  style={{
+                    width: 189,
+                    height: 24,
+                    marginLeft: -94.5,
+                    background:
+                      "radial-gradient(ellipse 50% 50% at center, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.24) 40%, rgba(0,0,0,0.06) 65%, transparent 80%)",
+                    willChange: "transform, opacity",
+                  }}
+                />
+              )}
 
               {/* Entrance wrapper */}
               <div
@@ -2347,7 +2415,7 @@ export default function Cardwall({
                           style={{
                             borderRadius: 14,
                             backfaceVisibility: "hidden",
-                            boxShadow: DECK_SHADOW,
+                            boxShadow: cfg === DEFAULT_CFG_MOBILE ? undefined : DECK_SHADOW,
                             transform: "translateZ(0)",
                           }}
                         >
@@ -2438,7 +2506,8 @@ export default function Cardwall({
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
 
       {/* Flight Detail Modal */}
       {detail !== null && visibleCards[detail.idx] && (

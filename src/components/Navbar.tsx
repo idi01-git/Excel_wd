@@ -266,7 +266,7 @@ function AnimatedHamburger({ isOpen, toggle }: { isOpen: boolean; toggle: () => 
       className={`relative z-50 flex h-10 w-10 items-center justify-center rounded-full border transition-all duration-300 focus:outline-none cursor-pointer ${
         isOpen
           ? 'border-foreground/20 bg-foreground text-background shadow-md'
-          : 'border-border/60 bg-background/80 backdrop-blur-md hover:bg-foreground/6 text-foreground'
+          : 'border-border/60 bg-background/95 md:bg-background/80 md:backdrop-blur-md hover:bg-foreground/6 text-foreground'
       }`}
       aria-label={isOpen ? 'Close menu' : 'Open menu'}
     >
@@ -530,9 +530,9 @@ export default function Navbar() {
         } ${isHome ? 'fixed top-0 left-0 right-0' : 'sticky top-0'} ${
           isHome
             ? scrolled
-              ? 'bg-white/90 dark:bg-[#0a0a0a]/90 backdrop-blur-2xl border-b border-neutral-200/80 dark:border-neutral-800/80 shadow-xs'
+              ? 'bg-white/95 dark:bg-[#0a0a0a]/95 md:bg-white/90 md:dark:bg-[#0a0a0a]/90 md:backdrop-blur-2xl border-b border-neutral-200/80 dark:border-neutral-800/80 shadow-xs'
               : 'bg-transparent border-b border-transparent'
-            : 'bg-white/95 dark:bg-[#0a0a0a]/95 backdrop-blur-2xl border-b border-neutral-200/80 dark:border-neutral-800/80 shadow-xs'
+            : 'bg-white/95 dark:bg-[#0a0a0a]/95 md:backdrop-blur-2xl border-b border-neutral-200/80 dark:border-neutral-800/80 shadow-xs'
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2">
