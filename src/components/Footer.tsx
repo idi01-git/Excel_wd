@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { motion } from 'framer-motion';
 import { Mail, ArrowRight } from 'lucide-react';
+import { onCardwallSettled } from '@/lib/cardwall-events';
 
 const InstagramIcon = ({ size = 18 }: { size?: number }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -54,9 +56,27 @@ const COMMUNITY_LINKS = [
 ];
 
 export default function Footer() {
+  const pathname = usePathname();
   const { data: session } = useSession();
   const [groups, setGroups] = useState([{ heading: 'Explore', links: EXPLORE_LINKS }, { heading: 'Community', links: COMMUNITY_LINKS }]);
-  useEffect(() => { void fetch('/api/site-settings').then((response) => response.json()).then((data) => { const saved = data.settings?.['footer.links']; if (Array.isArray(saved?.groups) && saved.groups.length >= 2) setGroups(saved.groups); }).catch(() => { }); }, []);
+  useEffect(() => {
+    const loadSettings = () => {
+      void fetch('/api/site-settings')
+        .then((response) => response.json())
+        .then((data) => {
+          const saved = data.settings?.['footer.links'];
+          if (Array.isArray(saved?.groups) && saved.groups.length >= 2) {
+            setGroups(saved.groups);
+          }
+        })
+        .catch(() => {});
+    };
+
+    if (pathname === '/' && typeof window !== 'undefined' && window.innerWidth < 768) {
+      return onCardwallSettled(loadSettings, 4500);
+    }
+    loadSettings();
+  }, [pathname]);
   return (
     <footer className="relative mt-auto bg-foreground text-background">
       {/* Marquee */}

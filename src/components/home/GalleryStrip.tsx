@@ -15,7 +15,7 @@ import {
 import { ArrowUpRight, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useLenis } from 'lenis/react';
 import { Eyebrow, FadeUp, RevealWords, EASE } from './primitives';
-import { restoreChromeFromModal, yieldChromeToModal } from '@/lib/cardwall-events';
+import { onCardwallSettled, restoreChromeFromModal, yieldChromeToModal } from '@/lib/cardwall-events';
 import { getOptimizedGalleryUrl, getOptimizedThumbnailUrl } from '@/lib/image-optimization';
 
 export interface GalleryItem {
@@ -161,7 +161,18 @@ export default function GalleryStrip() {
         if (isMounted) setLoading(false);
       }
     };
-    fetchGallery();
+
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      const cancelSettled = onCardwallSettled(() => {
+        if (isMounted) void fetchGallery();
+      }, 4500);
+      return () => {
+        isMounted = false;
+        cancelSettled();
+      };
+    }
+
+    void fetchGallery();
     return () => {
       isMounted = false;
     };

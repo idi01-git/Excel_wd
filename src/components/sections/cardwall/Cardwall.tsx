@@ -339,12 +339,12 @@ const DEFAULT_CFG: ViewConfig = {
   endY: 124,
 };
 
-const DEFAULT_CFG_LAPTOP: ViewConfig = {
+const DEFAULT_CFG_COMPACT_PC: ViewConfig = {
   ...DEFAULT_CFG,
-  zNear: -700,
-  zFar: -150,
-  startY: 75,
-  endY: 128,
+  zNear: -320,
+  zFar: 220,
+  startY: 73,
+  endY: 126,
 };
 
 const DEFAULT_CFG_MOBILE: ViewConfig = {
@@ -400,7 +400,7 @@ function pickDefaultCfg(): ViewConfig {
   const w = window.innerWidth;
   const h = window.innerHeight;
   if (w <= MOBILE_BREAKPOINT) return DEFAULT_CFG_MOBILE;
-  if (w < 1280 || h < 760) return DEFAULT_CFG_LAPTOP;
+  if (w < 1180 || h < 640) return DEFAULT_CFG_COMPACT_PC;
   return DEFAULT_CFG;
 }
 
@@ -449,9 +449,11 @@ function SparklesIcon() {
 function CardFace({
   card,
   setShineRef,
+  isMobile = false,
 }: {
   card: CardDesign;
   setShineRef?: (el: HTMLDivElement | null) => void;
+  isMobile?: boolean;
 }) {
   const optimizedImg = card.image ? getOptimizedCardwallCoverUrl(card.image) : "";
 
@@ -478,8 +480,9 @@ function CardFace({
           <div
             className="pointer-events-none absolute inset-0"
             style={{
-              background:
-                "linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.18) 45%, rgba(0,0,0,0.75) 100%)",
+              background: isMobile
+                ? "linear-gradient(180deg, rgba(0,0,0,0.44) 0%, rgba(0,0,0,0.18) 45%, rgba(0,0,0,0.75) 100%)"
+                : "linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.18) 45%, rgba(0,0,0,0.75) 100%)",
             }}
           />
         </>
@@ -503,15 +506,17 @@ function CardFace({
         />
       )}
 
-      {/* Static edge gloss */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0"
-        style={{
-          borderRadius: 14,
-          background: "linear-gradient(180deg, rgba(255,255,255,0.14) 0%, transparent 28%, transparent 100%)",
-        }}
-      />
+      {/* Static edge gloss (merged into gradient above when image is present on mobile) */}
+      {(!isMobile || !optimizedImg) && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0"
+          style={{
+            borderRadius: 14,
+            background: "linear-gradient(180deg, rgba(255,255,255,0.14) 0%, transparent 28%, transparent 100%)",
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -622,26 +627,19 @@ function ConfigPanel({
    Card Back Component (Refined Literary Back)
    ========================================================================== */
 
-function CardBack({ card, isMobile = false }: { card: CardDesign; isMobile?: boolean }) {
-  const backImg =
-    isMobile && card.backImage ? getOptimizedCardwallCoverUrl(card.backImage) : card.backImage;
-
+function CardBack({ card }: { card: CardDesign }) {
   return (
     <div
       className="relative h-full w-full select-none overflow-hidden flex flex-col justify-between p-[8%]"
       style={{
-        background: backImg
-          ? isMobile
-            ? "#141413"
-            : `url(${backImg}) center/cover no-repeat`
-          : card.bg,
+        background: card.backImage ? `url(${card.backImage}) center/cover no-repeat` : card.bg,
         color: card.accent,
         fontFamily: "var(--font-geist-sans), var(--font-sans), ui-sans-serif, system-ui",
       }}
     >
-      {backImg && (
+      {card.backImage && (
         <img
-          src={backImg}
+          src={card.backImage}
           alt={`${card.title} back`}
           decoding="async"
           className="pointer-events-none absolute inset-0 h-full w-full object-cover"
@@ -1642,7 +1640,7 @@ export default function Cardwall({
       }
       const nextPreset = pickDefaultCfg();
       setCfg((prev) => {
-        if (prev === DEFAULT_CFG || prev === DEFAULT_CFG_LAPTOP || prev === DEFAULT_CFG_MOBILE) {
+        if (prev === DEFAULT_CFG || prev === DEFAULT_CFG_COMPACT_PC || prev === DEFAULT_CFG_MOBILE) {
           return nextPreset;
         }
         return prev;
@@ -2239,7 +2237,7 @@ export default function Cardwall({
         data-hero-title-block
         className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none"
         style={{
-          transform: cfg === DEFAULT_CFG_LAPTOP ? "translateY(-18vh)" : "translateY(-14vh)",
+          transform: "translateY(-14vh)",
         }}
       >
         {/* Tagline — placed closely above the Excelsior wordmark */}
@@ -2262,13 +2260,12 @@ export default function Cardwall({
           style={{
             fontFamily: "var(--font-playfair), serif",
             fontSize:
-              cfg === DEFAULT_CFG_LAPTOP
-                ? "clamp(3.8rem, min(14vw, 22vh), 9.5rem)"
+              cfg === DEFAULT_CFG_COMPACT_PC
+                ? "clamp(3.6rem, 15.5vw, 12.5rem)"
                 : "clamp(4.2rem, 18.5vw, 12.5rem)",
             lineHeight: 0.92,
             letterSpacing: "-0.04em",
-            perspective: "1200px",
-            transformStyle: "preserve-3d",
+            ...(cfg === DEFAULT_CFG_MOBILE ? {} : { perspective: "1200px", transformStyle: "preserve-3d" }),
           }}
           className="text-center font-medium tracking-tight text-foreground/95 select-none w-full px-2"
         >
@@ -2352,6 +2349,7 @@ export default function Cardwall({
               >
                 <CardFace
                   card={card}
+                  isMobile={cfg === DEFAULT_CFG_MOBILE}
                   setShineRef={
                     cfg === DEFAULT_CFG_MOBILE
                       ? undefined
@@ -2390,19 +2388,21 @@ export default function Cardwall({
                 }}
               />
 
-              {/* Right edge */}
-              <div
-                className="absolute pointer-events-none"
-                style={{
-                  right: -CARD_THICKNESS,
-                  top: 14,
-                  width: CARD_THICKNESS,
-                  height: CARD_H - 28,
-                  transformOrigin: "0% 50%",
-                  transform: "rotateY(90deg)",
-                  background: EDGE_SIDE,
-                }}
-              />
+              {/* Right edge (desktop/laptop only — occluded on mobile orthographic angle) */}
+              {cfg !== DEFAULT_CFG_MOBILE && (
+                <div
+                  className="absolute pointer-events-none"
+                  style={{
+                    right: -CARD_THICKNESS,
+                    top: 14,
+                    width: CARD_THICKNESS,
+                    height: CARD_H - 28,
+                    transformOrigin: "0% 50%",
+                    transform: "rotateY(90deg)",
+                    background: EDGE_SIDE,
+                  }}
+                />
+              )}
 
               {/* Top edge */}
               <div
@@ -2418,19 +2418,21 @@ export default function Cardwall({
                 }}
               />
 
-              {/* Bottom edge */}
-              <div
-                className="absolute pointer-events-none"
-                style={{
-                  left: 14,
-                  top: CARD_H,
-                  width: CARD_W - 28,
-                  height: CARD_THICKNESS,
-                  transformOrigin: "50% 0%",
-                  transform: "rotateX(-90deg)",
-                  background: EDGE_BOTTOM,
-                }}
-              />
+              {/* Bottom edge (desktop/laptop only — occluded on mobile orthographic angle) */}
+              {cfg !== DEFAULT_CFG_MOBILE && (
+                <div
+                  className="absolute pointer-events-none"
+                  style={{
+                    left: 14,
+                    top: CARD_H,
+                    width: CARD_W - 28,
+                    height: CARD_THICKNESS,
+                    transformOrigin: "50% 0%",
+                    transform: "rotateX(-90deg)",
+                    background: EDGE_BOTTOM,
+                  }}
+                />
+              )}
             </div>
           );
 
