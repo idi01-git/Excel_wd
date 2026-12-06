@@ -198,6 +198,15 @@ export default function LibraryShelf({
     };
   }, [initialBooks, initialLibraryCount]);
 
+  const [isMobileView, setIsMobileView] = useState(false);
+
+  useEffect(() => {
+    const check = () => setIsMobileView(window.innerWidth < 768);
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, []);
+
   const { scrollYProgress } = useScroll({
     target: sectionRef,
     offset: ['start start', 'end end'],
@@ -209,7 +218,8 @@ export default function LibraryShelf({
     mass: 0.45,
   });
 
-  const x = useTransform(smooth, [0, 1], [0, -maxX]);
+  // On mobile, track finger scroll 1:1 without double-smoothing spring lag.
+  const x = useTransform(isMobileView ? scrollYProgress : smooth, [0, 1], [0, -maxX]);
   const barScale = useTransform(scrollYProgress, [0, 1], [0, 1]);
 
   useEffect(() => {

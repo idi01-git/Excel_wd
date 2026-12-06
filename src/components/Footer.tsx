@@ -58,7 +58,7 @@ export default function Footer() {
   const [groups, setGroups] = useState([{ heading: 'Explore', links: EXPLORE_LINKS }, { heading: 'Community', links: COMMUNITY_LINKS }]);
   useEffect(() => { void fetch('/api/site-settings').then((response) => response.json()).then((data) => { const saved = data.settings?.['footer.links']; if (Array.isArray(saved?.groups) && saved.groups.length >= 2) setGroups(saved.groups); }).catch(() => { }); }, []);
   return (
-    <footer className="relative mt-auto flex min-h-dvh flex-col bg-foreground text-background md:block md:min-h-0">
+    <footer className="relative mt-auto bg-foreground text-background">
       {/* Marquee */}
       <div className="overflow-hidden border-b border-background/15 py-3 md:py-4 select-none">
         <div className="animate-marquee flex w-max items-center whitespace-nowrap will-change-transform">
@@ -79,7 +79,7 @@ export default function Footer() {
         </div>
       </div>
 
-      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col justify-between px-6 pb-6 pt-8 md:block md:px-10 md:pb-10 md:pt-24">
+      <div className="mx-auto w-full max-w-7xl px-6 pb-8 pt-10 md:px-10 md:pb-10 md:pt-24">
         {/* Giant wordmark */}
         <Link
           href="/"

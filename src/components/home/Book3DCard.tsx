@@ -706,8 +706,13 @@ function ShelfScissorRenderer({
   }, [invalidate]);
 
   useEffect(() => {
+    let scrollRaf = 0;
     const unsubscribe = scrollX.on('change', () => {
-      invalidate();
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0;
+        invalidate();
+      });
     });
     const onResize = () => invalidate();
     window.addEventListener('resize', onResize);
@@ -730,6 +735,7 @@ function ShelfScissorRenderer({
 
     return () => {
       unsubscribe();
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
       window.removeEventListener('resize', onResize);
       slotObserver?.disconnect();
     };

@@ -2,7 +2,7 @@
 
 import { ReactLenis, useLenis } from 'lenis/react';
 import { usePathname } from 'next/navigation';
-import { ReactNode, useEffect, useLayoutEffect } from 'react';
+import { ReactNode, useEffect, useLayoutEffect, useState } from 'react';
 
 function ScrollResizeHandler() {
   const lenis = useLenis();
@@ -46,7 +46,34 @@ function ScrollResizeHandler() {
   return null;
 }
 
+function NativeMobileScrollReset() {
+  const pathname = usePathname();
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+  return null;
+}
+
 export function SmoothScrollProvider({ children }: { children: ReactNode }) {
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const check = () => setIsMobile(window.innerWidth < 768);
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, []);
+
+  // Use native 120Hz hardware touch momentum on phones; keep Lenis on desktop.
+  if (isMobile) {
+    return (
+      <>
+        <NativeMobileScrollReset />
+        {children}
+      </>
+    );
+  }
+
   return (
     <ReactLenis
       root
