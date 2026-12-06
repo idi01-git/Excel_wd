@@ -339,6 +339,14 @@ const DEFAULT_CFG: ViewConfig = {
   endY: 124,
 };
 
+const DEFAULT_CFG_LAPTOP: ViewConfig = {
+  ...DEFAULT_CFG,
+  zNear: -700,
+  zFar: -150,
+  startY: 75,
+  endY: 128,
+};
+
 const DEFAULT_CFG_MOBILE: ViewConfig = {
   baseRotY: 43,
   topView: -34,
@@ -389,7 +397,11 @@ const LANDING_MOBILE = {
 
 function pickDefaultCfg(): ViewConfig {
   if (typeof window === "undefined") return DEFAULT_CFG;
-  return window.innerWidth <= MOBILE_BREAKPOINT ? DEFAULT_CFG_MOBILE : DEFAULT_CFG;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (w <= MOBILE_BREAKPOINT) return DEFAULT_CFG_MOBILE;
+  if (w < 1280 || h < 760) return DEFAULT_CFG_LAPTOP;
+  return DEFAULT_CFG;
 }
 
 function clamp(min: number, val: number, max?: number): number {
@@ -1628,9 +1640,11 @@ export default function Cardwall({
       if (!wantMobile) {
         setMobileBakedUrl(null);
       }
+      const nextPreset = pickDefaultCfg();
       setCfg((prev) => {
-        if (wantMobile && prev === DEFAULT_CFG) return DEFAULT_CFG_MOBILE;
-        if (!wantMobile && prev === DEFAULT_CFG_MOBILE) return DEFAULT_CFG;
+        if (prev === DEFAULT_CFG || prev === DEFAULT_CFG_LAPTOP || prev === DEFAULT_CFG_MOBILE) {
+          return nextPreset;
+        }
         return prev;
       });
 
@@ -1924,7 +1938,7 @@ export default function Cardwall({
         return;
       }
 
-      if (typeof window !== "undefined" && window.innerWidth < 768) {
+      if (typeof window !== "undefined" && window.innerWidth <= MOBILE_BREAKPOINT) {
         running = false;
         return;
       }
@@ -2014,7 +2028,7 @@ export default function Cardwall({
 
     const start = () => {
       if (running || !entranceSettledRef.current) return;
-      if (typeof window !== "undefined" && window.innerWidth < 768) return;
+      if (typeof window !== "undefined" && window.innerWidth <= MOBILE_BREAKPOINT) return;
       running = true;
       lastT = performance.now();
       animId = requestAnimationFrame(tick);
@@ -2055,7 +2069,7 @@ export default function Cardwall({
       lockedIdxRef.current !== null ||
       !entranceSettledRef.current ||
       !sectionRef.current ||
-      (typeof window !== "undefined" && window.innerWidth < 768)
+      (typeof window !== "undefined" && window.innerWidth <= MOBILE_BREAKPOINT)
     ) {
       cursorRef.current.active = false;
       cursorRef.current.hitIdx = -1;
@@ -2098,7 +2112,7 @@ export default function Cardwall({
     if (
       detail !== null ||
       !sectionRef.current ||
-      (typeof window !== "undefined" && window.innerWidth < 768) ||
+      (typeof window !== "undefined" && window.innerWidth <= MOBILE_BREAKPOINT) ||
       e.pointerType === "touch"
     ) {
       return;
@@ -2225,7 +2239,7 @@ export default function Cardwall({
         data-hero-title-block
         className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none"
         style={{
-          transform: "translateY(-14vh)",
+          transform: cfg === DEFAULT_CFG_LAPTOP ? "translateY(-18vh)" : "translateY(-14vh)",
         }}
       >
         {/* Tagline — placed closely above the Excelsior wordmark */}
@@ -2247,7 +2261,10 @@ export default function Cardwall({
         <h1
           style={{
             fontFamily: "var(--font-playfair), serif",
-            fontSize: "clamp(4.2rem, 18.5vw, 12.5rem)",
+            fontSize:
+              cfg === DEFAULT_CFG_LAPTOP
+                ? "clamp(3.8rem, min(14vw, 22vh), 9.5rem)"
+                : "clamp(4.2rem, 18.5vw, 12.5rem)",
             lineHeight: 0.92,
             letterSpacing: "-0.04em",
             perspective: "1200px",
@@ -2304,6 +2321,119 @@ export default function Cardwall({
           const left = center.x - CARD_W / 2;
           const top = center.y - CARD_H / 2;
 
+          const baseTiltContent = (
+            <div
+              ref={(el) => {
+                baseTiltRefs.current[i] = el;
+              }}
+              style={{
+                transformStyle: "preserve-3d",
+                transformOrigin: "50% 50%",
+                transform: `rotateX(${cfg.topView}deg) rotateY(${cfg.baseRotY}deg)`,
+                width: CARD_W,
+                height: CARD_H,
+                position: "relative",
+              }}
+            >
+              {/* Front Face */}
+              <div
+                data-card-index={i}
+                data-card-face
+                ref={(el) => {
+                  frontFaceRefs.current[i] = el;
+                }}
+                className="pointer-events-auto absolute inset-0 cursor-pointer"
+                style={{
+                  borderRadius: 14,
+                  backfaceVisibility: "hidden",
+                  boxShadow: cfg === DEFAULT_CFG_MOBILE ? undefined : DECK_SHADOW,
+                  transform: "translateZ(0)",
+                }}
+              >
+                <CardFace
+                  card={card}
+                  setShineRef={
+                    cfg === DEFAULT_CFG_MOBILE
+                      ? undefined
+                      : (el) => {
+                          shineRefs.current[i] = el;
+                        }
+                  }
+                />
+              </div>
+
+              {/* Back Face (desktop/laptop only — mobile orthographic entrance never flips cards) */}
+              {cfg !== DEFAULT_CFG_MOBILE && (
+                <div
+                  className="absolute inset-0 overflow-hidden"
+                  style={{
+                    borderRadius: 14,
+                    transform: `translateZ(-${CARD_THICKNESS}px) rotateY(180deg)`,
+                    boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.05)",
+                  }}
+                >
+                  <CardBack card={card} />
+                </div>
+              )}
+
+              {/* Left edge */}
+              <div
+                className="absolute pointer-events-none"
+                style={{
+                  left: -CARD_THICKNESS,
+                  top: 14,
+                  width: CARD_THICKNESS,
+                  height: CARD_H - 28,
+                  transformOrigin: "100% 50%",
+                  transform: "rotateY(-90deg)",
+                  background: EDGE_SIDE,
+                }}
+              />
+
+              {/* Right edge */}
+              <div
+                className="absolute pointer-events-none"
+                style={{
+                  right: -CARD_THICKNESS,
+                  top: 14,
+                  width: CARD_THICKNESS,
+                  height: CARD_H - 28,
+                  transformOrigin: "0% 50%",
+                  transform: "rotateY(90deg)",
+                  background: EDGE_SIDE,
+                }}
+              />
+
+              {/* Top edge */}
+              <div
+                className="absolute pointer-events-none"
+                style={{
+                  left: 14,
+                  top: -CARD_THICKNESS,
+                  width: CARD_W - 28,
+                  height: CARD_THICKNESS,
+                  transformOrigin: "50% 100%",
+                  transform: "rotateX(90deg)",
+                  background: EDGE_TOP,
+                }}
+              />
+
+              {/* Bottom edge */}
+              <div
+                className="absolute pointer-events-none"
+                style={{
+                  left: 14,
+                  top: CARD_H,
+                  width: CARD_W - 28,
+                  height: CARD_THICKNESS,
+                  transformOrigin: "50% 0%",
+                  transform: "rotateX(-90deg)",
+                  background: EDGE_BOTTOM,
+                }}
+              />
+            </div>
+          );
+
           return (
             <div
               key={card.id}
@@ -2352,23 +2482,13 @@ export default function Cardwall({
                   willChange: cfg === DEFAULT_CFG_MOBILE && mobileSettled ? "opacity" : "transform, opacity",
                 }}
               >
-                {/* Flip wrapper */}
-                <div
-                  data-card-flip
-                  ref={(el) => {
-                    flipRefs.current[i] = el;
-                  }}
-                  style={{
-                    transformStyle: "preserve-3d",
-                    transformOrigin: "50% 50%",
-                    transform: "translateZ(0)",
-                  }}
-                >
-                  {/* Scale wrapper */}
+                {cfg === DEFAULT_CFG_MOBILE ? (
+                  baseTiltContent
+                ) : (
                   <div
-                    data-card-scale
+                    data-card-flip
                     ref={(el) => {
-                      scaleRefs.current[i] = el;
+                      flipRefs.current[i] = el;
                     }}
                     style={{
                       transformStyle: "preserve-3d",
@@ -2376,130 +2496,35 @@ export default function Cardwall({
                       transform: "translateZ(0)",
                     }}
                   >
-                    {/* Physics card wrapper */}
+                    {/* Scale wrapper */}
                     <div
+                      data-card-scale
                       ref={(el) => {
-                        cardRefs.current[i] = el;
+                        scaleRefs.current[i] = el;
                       }}
                       style={{
                         transformStyle: "preserve-3d",
                         transformOrigin: "50% 50%",
-                        width: CARD_W,
-                        height: CARD_H,
+                        transform: "translateZ(0)",
                       }}
                     >
-                      {/* Base tilt wrapper */}
+                      {/* Physics card wrapper */}
                       <div
                         ref={(el) => {
-                          baseTiltRefs.current[i] = el;
+                          cardRefs.current[i] = el;
                         }}
                         style={{
                           transformStyle: "preserve-3d",
                           transformOrigin: "50% 50%",
-                          transform: `rotateX(${cfg.topView}deg) rotateY(${cfg.baseRotY}deg)`,
                           width: CARD_W,
                           height: CARD_H,
-                          position: "relative",
                         }}
                       >
-                        {/* Front Face */}
-                        <div
-                          data-card-index={i}
-                          data-card-face
-                          ref={(el) => {
-                            frontFaceRefs.current[i] = el;
-                          }}
-                          className="pointer-events-auto absolute inset-0 cursor-pointer"
-                          style={{
-                            borderRadius: 14,
-                            backfaceVisibility: "hidden",
-                            boxShadow: cfg === DEFAULT_CFG_MOBILE ? undefined : DECK_SHADOW,
-                            transform: "translateZ(0)",
-                          }}
-                        >
-                          <CardFace
-                            card={card}
-                            setShineRef={
-                              cfg === DEFAULT_CFG_MOBILE
-                                ? undefined
-                                : (el) => {
-                                    shineRefs.current[i] = el;
-                                  }
-                            }
-                          />
-                        </div>
-
-                        {/* Back Face */}
-                        <div
-                          className="absolute inset-0 overflow-hidden"
-                          style={{
-                            borderRadius: 14,
-                            transform: `translateZ(-${CARD_THICKNESS}px) rotateY(180deg)`,
-                            boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.05)",
-                          }}
-                        >
-                          <CardBack card={card} isMobile={cfg === DEFAULT_CFG_MOBILE} />
-                        </div>
-
-                        {/* Left edge */}
-                        <div
-                          className="absolute pointer-events-none"
-                          style={{
-                            left: -CARD_THICKNESS,
-                            top: 14,
-                            width: CARD_THICKNESS,
-                            height: CARD_H - 28,
-                            transformOrigin: "100% 50%",
-                            transform: "rotateY(-90deg)",
-                            background: EDGE_SIDE,
-                          }}
-                        />
-
-                        {/* Right edge */}
-                        <div
-                          className="absolute pointer-events-none"
-                          style={{
-                            right: -CARD_THICKNESS,
-                            top: 14,
-                            width: CARD_THICKNESS,
-                            height: CARD_H - 28,
-                            transformOrigin: "0% 50%",
-                            transform: "rotateY(90deg)",
-                            background: EDGE_SIDE,
-                          }}
-                        />
-
-                        {/* Top edge */}
-                        <div
-                          className="absolute pointer-events-none"
-                          style={{
-                            left: 14,
-                            top: -CARD_THICKNESS,
-                            width: CARD_W - 28,
-                            height: CARD_THICKNESS,
-                            transformOrigin: "50% 100%",
-                            transform: "rotateX(90deg)",
-                            background: EDGE_TOP,
-                          }}
-                        />
-
-                        {/* Bottom edge */}
-                        <div
-                          className="absolute pointer-events-none"
-                          style={{
-                            left: 14,
-                            top: CARD_H,
-                            width: CARD_W - 28,
-                            height: CARD_THICKNESS,
-                            transformOrigin: "50% 0%",
-                            transform: "rotateX(-90deg)",
-                            background: EDGE_BOTTOM,
-                          }}
-                        />
+                        {baseTiltContent}
                       </div>
                     </div>
                   </div>
-                </div>
+                )}
               </div>
             </div>
           );
