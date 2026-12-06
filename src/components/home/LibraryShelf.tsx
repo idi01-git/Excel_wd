@@ -92,16 +92,20 @@ export default function LibraryShelf({
       tryActivate();
     }, 5500);
 
-    // If user starts scrolling down past the hero (scrollY > 40) or approaches
-    // Section 04, mount immediately — while staying idle at scrollY === 0 so
-    // initial hero flight & return-to-home animations never lag.
+    const mobileViewport = window.innerWidth < 768;
+
+    // If user starts scrolling down past the hero (scrollY > 40) on desktop,
+    // mount immediately; on mobile keep WebGL dormant until near the shelf so
+    // scrolling Manifesto/Events stays 120Hz while static snapshots hold the view.
     const onScrollEarly = () => {
       if (window.scrollY > 40) {
         activateNow();
         window.removeEventListener('scroll', onScrollEarly);
       }
     };
-    window.addEventListener('scroll', onScrollEarly, { passive: true });
+    if (!mobileViewport) {
+      window.addEventListener('scroll', onScrollEarly, { passive: true });
+    }
 
     const urgentObserver = new IntersectionObserver(
       (entries) => {
@@ -110,38 +114,42 @@ export default function LibraryShelf({
           urgentObserver.disconnect();
         }
       },
-      { rootMargin: '60% 0px 60% 0px' }
+      { rootMargin: mobileViewport ? '250px 0px 250px 0px' : '60% 0px 60% 0px' }
     );
     urgentObserver.observe(section);
 
-    const mountObserver = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          inRange = true;
-          tryActivate();
-          mountObserver.disconnect();
-        }
-      },
-      { rootMargin: '200% 0px 200% 0px' }
-    );
-    mountObserver.observe(section);
-
-    // Warm during idle time once Cardwall has settled
+    let mountObserver: IntersectionObserver | undefined;
     let idleId: number | undefined;
     let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
-    if (typeof window.requestIdleCallback === 'function') {
-      idleId = window.requestIdleCallback(
-        () => {
+
+    if (!mobileViewport) {
+      mountObserver = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            inRange = true;
+            tryActivate();
+            mountObserver?.disconnect();
+          }
+        },
+        { rootMargin: '200% 0px 200% 0px' }
+      );
+      mountObserver.observe(section);
+
+      // Warm during idle time once Cardwall has settled
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(
+          () => {
+            inRange = true;
+            tryActivate();
+          },
+          { timeout: 2000 }
+        );
+      } else {
+        fallbackTimer = globalThis.setTimeout(() => {
           inRange = true;
           tryActivate();
-        },
-        { timeout: 2000 }
-      );
-    } else {
-      fallbackTimer = globalThis.setTimeout(() => {
-        inRange = true;
-        tryActivate();
-      }, 1200);
+        }, 1200);
+      }
     }
 
     const activeObserver = new IntersectionObserver(
@@ -152,9 +160,11 @@ export default function LibraryShelf({
 
     return () => {
       cancelSettled();
-      window.removeEventListener('scroll', onScrollEarly);
+      if (!mobileViewport) {
+        window.removeEventListener('scroll', onScrollEarly);
+      }
       urgentObserver.disconnect();
-      mountObserver.disconnect();
+      mountObserver?.disconnect();
       activeObserver.disconnect();
       if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') {
         window.cancelIdleCallback(idleId);

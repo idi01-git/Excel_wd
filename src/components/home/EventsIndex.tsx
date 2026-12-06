@@ -111,6 +111,7 @@ export default function EventsIndex({ initialEvents }: { initialEvents?: HomeEve
   const smoothRotate = useSpring(rotateSpring, { stiffness: 200, damping: 24 });
 
   const handleMove = (e: React.MouseEvent) => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
     const rect = listRef.current?.getBoundingClientRect();
     if (!rect) return;
     mx.set(e.clientX - rect.left);
@@ -234,6 +235,7 @@ export default function EventsIndex({ initialEvents }: { initialEvents?: HomeEve
                   <Link
                     href={targetHref}
                     onMouseEnter={() => {
+                      if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
                       setActive(i);
                       if (event.href && event.href.startsWith('/events/')) {
                         const slug = event.href.replace('/events/', '');

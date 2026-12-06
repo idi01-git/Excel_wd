@@ -136,7 +136,15 @@ export default function GalleryStrip() {
   const [loading, setLoading] = useState(true);
   const [displayLimit, setDisplayLimit] = useState(6);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [isMobile, setIsMobile] = useState(false);
   const reduce = useReducedMotion();
+
+  useEffect(() => {
+    const update = () => setIsMobile(window.innerWidth < 768);
+    update();
+    window.addEventListener('resize', update, { passive: true });
+    return () => window.removeEventListener('resize', update);
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -204,7 +212,7 @@ export default function GalleryStrip() {
 
         {/* ── PHOTO WALL MASONRY (ACCOMMODATES ALL RESOLUTIONS SEAMLESSLY) ── */}
         <motion.div
-          layout={!reduce}
+          layout={!reduce && !isMobile}
           transition={{ layout: { duration: 0.45, ease: EASE } }}
           className="columns-1 sm:columns-2 lg:columns-3 gap-5 sm:gap-6 md:gap-8 *:mb-5 sm:*:mb-6 md:*:mb-8"
         >
@@ -215,6 +223,7 @@ export default function GalleryStrip() {
                 item={item}
                 index={i}
                 reduce={!!reduce}
+                isMobile={isMobile}
                 onOpen={() => setActiveId(item.id)}
               />
             ))}
@@ -312,11 +321,13 @@ function GalleryTile({
   item,
   index,
   reduce,
+  isMobile,
   onOpen,
 }: {
   item: GalleryItem;
   index: number;
   reduce: boolean;
+  isMobile: boolean;
   onOpen: () => void;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -332,6 +343,7 @@ function GalleryTile({
   const smoothY = useSpring(mouseY, { stiffness: 240, damping: 28 });
 
   const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (isMobile) return;
     const rect = e.currentTarget.getBoundingClientRect();
     mouseX.set(e.clientX - rect.left);
     mouseY.set(e.clientY - rect.top);
@@ -342,7 +354,7 @@ function GalleryTile({
   return (
     <motion.figure
       ref={ref}
-      layout={!reduce}
+      layout={!reduce && !isMobile}
       initial={reduce ? undefined : { opacity: 0, y: 28, scale: 0.98 }}
       animate={
         reduce || inView
@@ -350,7 +362,7 @@ function GalleryTile({
           : { opacity: 0, y: 28, scale: 0.98 }
       }
       exit={reduce ? undefined : { opacity: 0, scale: 0.96, transition: { duration: 0.25, ease: EASE } }}
-      whileHover={reduce ? undefined : { y: -8 }}
+      whileHover={reduce || isMobile ? undefined : { y: -8 }}
       transition={{
         layout: { duration: 0.45, ease: EASE },
         y: { type: 'spring', stiffness: 220, damping: 24, mass: 0.6 },
@@ -395,10 +407,14 @@ function GalleryTile({
               alt={item.caption || TYPE_LABEL[item.type] || 'Gallery archive photo'}
               loading="lazy"
               decoding="async"
-              animate={{
-                scale: isHovered && !reduce ? 1.075 : 1.0,
-                filter: isHovered ? 'contrast(104%) brightness(102%)' : 'contrast(100%) brightness(100%)',
-              }}
+              animate={
+                isMobile
+                  ? undefined
+                  : {
+                      scale: isHovered && !reduce ? 1.075 : 1.0,
+                      filter: isHovered ? 'contrast(104%) brightness(102%)' : 'contrast(100%) brightness(100%)',
+                    }
+              }
               transition={{
                 scale: { duration: 1.2, ease: [0.16, 1, 0.3, 1] },
                 filter: { duration: 0.8, ease: [0.16, 1, 0.3, 1] },
@@ -407,24 +423,28 @@ function GalleryTile({
             />
           )}
 
-          {/* Ambient Radial Specular Sheen tracking pointer */}
-          <motion.div
-            animate={{ opacity: isHovered ? 1 : 0 }}
-            transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-            className="pointer-events-none absolute inset-0 z-10 mix-blend-overlay"
-            style={{ background: spotlightBg }}
-          />
+          {/* Ambient Radial Specular Sheen tracking pointer (desktop hover only) */}
+          {!isMobile && (
+            <>
+              <motion.div
+                animate={{ opacity: isHovered ? 1 : 0 }}
+                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+                className="pointer-events-none absolute inset-0 z-10 mix-blend-overlay"
+                style={{ background: spotlightBg }}
+              />
 
-          {/* Subtle Dark Velvet Vignette on Hover (20% more transparent) */}
-          <motion.div
-            animate={{ opacity: isHovered ? 0.28 : 0 }}
-            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-            className="pointer-events-none absolute inset-0 z-10 bg-linear-to-t from-black/60 via-transparent to-black/20"
-          />
+              {/* Subtle Dark Velvet Vignette on Hover (20% more transparent) */}
+              <motion.div
+                animate={{ opacity: isHovered ? 0.28 : 0 }}
+                transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+                className="pointer-events-none absolute inset-0 z-10 bg-linear-to-t from-black/60 via-transparent to-black/20"
+              />
+            </>
+          )}
 
           {/* Video indicator badge */}
           {isVideo && (
-            <span className="pointer-events-none absolute left-3.5 top-3.5 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-md transition-opacity duration-500 group-hover:opacity-0">
+            <span className="pointer-events-none absolute left-3.5 top-3.5 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-black/65 md:bg-black/50 text-white md:backdrop-blur-md transition-opacity duration-500 group-hover:opacity-0">
               <span className="ml-0.5 block h-0 w-0 border-y-[5px] border-l-8 border-y-transparent border-l-white" />
             </span>
           )}

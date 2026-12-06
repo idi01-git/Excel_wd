@@ -63,7 +63,7 @@ export default function HomePreloader({ heroCards = [], shelfBooks, onComplete }
         void import('./Book3DCard').catch(() => {});
       }
 
-    // Let the white curtain lift ~60% before launching the 42-card helical flight
+    // Let the white curtain lift ~60% before launching the helical flight
     // so both full-screen GPU animations never compete at peak velocity.
     if (reduce) {
       onComplete?.();
@@ -178,6 +178,7 @@ export default function HomePreloader({ heroCards = [], shelfBooks, onComplete }
           onClick={finish}
           role="status"
           aria-label="Appreciate Literature?"
+          style={{ willChange: 'transform' }}
           className="fixed inset-0 z-9999 flex cursor-pointer items-center justify-center bg-white px-6 text-[#141413] select-none"
         >
           <div className="relative flex flex-col items-center">

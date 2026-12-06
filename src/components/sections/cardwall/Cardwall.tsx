@@ -1487,10 +1487,8 @@ export default function Cardwall({
     const sources = new Set<string>();
     visibleCards.forEach((card) => {
       if (card.image) sources.add(getOptimizedCardwallCoverUrl(card.image));
-      if (card.backImage) {
-        sources.add(
-          mobileViewport ? getOptimizedCardwallCoverUrl(card.backImage) : card.backImage
-        );
+      if (!mobileViewport && card.backImage) {
+        sources.add(card.backImage);
       }
     });
 
@@ -1826,7 +1824,7 @@ export default function Cardwall({
         y: (i) => -820 + Math.sin((i / 42) * 6 * Math.PI) * 160,
         rotation: (i) => (i / 42) * 1080 - 540,
         scale: 0.55,
-        opacity: 0,
+        opacity: mobileEntrance ? 0.001 : 0,
         force3D: true,
       });
     }
@@ -2298,7 +2296,7 @@ export default function Cardwall({
         >
         {visibleCards.map((card, i) => {
           const center = centers[i] || { x: -9999, y: -9999 };
-          if (cfg === DEFAULT_CFG_MOBILE && mobileSettled && offscreenCards[i]) {
+          if (cfg === DEFAULT_CFG_MOBILE && offscreenCards[i]) {
             return null;
           }
           const t = i / (visibleCards.length - 1);
