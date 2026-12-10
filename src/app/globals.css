@@ -795,3 +795,53 @@ body {
     contain-intrinsic-size: auto 600px;
   }
 }
+
+/* --- Editor's Shelf Compositor Title Keyframes (off JS thread) --- */
+@keyframes shelfLetterFlip {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 30px, -45px) rotateX(-90deg) scale3d(0.96, 0.42, 1);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0) rotateX(4deg) scale3d(1.01, 1.01, 1);
+  }
+  76% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotateX(0deg) scale3d(1.025, 1.025, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotateX(0deg) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes shelfSubtleReveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.shelf-letter-flip {
+  transform-origin: 50% 100%;
+  backface-visibility: hidden;
+  animation: shelfLetterFlip 1.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.shelf-subtle-reveal {
+  animation: shelfSubtleReveal 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shelf-letter-flip,
+  .shelf-subtle-reveal {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}

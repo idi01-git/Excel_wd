@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import gsap from 'gsap';
 import { motion } from 'motion/react';
+import { useTheme } from 'next-themes';
 import { ArrowUpRight, X } from 'lucide-react';
 import {
   BOOKS,
@@ -36,11 +37,20 @@ type Mode = 'entering' | 'browsing' | 'opening' | 'open' | 'closing';
 const clamp = (val: number, min: number, max: number) =>
   Math.max(min, Math.min(max, val));
 
+const readDomDark = (): boolean => {
+  if (typeof document === 'undefined') return false;
+  const doc = document.documentElement;
+  if (doc.classList.contains('dark') || doc.getAttribute('data-theme') === 'dark') return true;
+  if (doc.classList.contains('light') || doc.getAttribute('data-theme') === 'light') return false;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+};
+
 export default function Hardback({
   initialBooks,
 }: {
   initialBooks?: BookData[];
 } = {}) {
+  const { resolvedTheme } = useTheme();
   const sectionRef = useRef<HTMLElement>(null);
   const topChromeRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLDivElement>(null);
@@ -48,45 +58,34 @@ export default function Hardback({
   const activeLineRef = useRef<HTMLDivElement>(null);
   const buyPanelRef = useRef<HTMLElement>(null);
   const [isCtaHovered, setIsCtaHovered] = useState(false);
+  const [hasMounted, setHasMounted] = useState(false);
 
-  // ── Theme State with MutationObserver & Custom Event ─────────────────────
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    if (typeof document === 'undefined') return true;
-    const doc = document.documentElement;
-    return (
-      doc.classList.contains('dark') ||
-      doc.getAttribute('data-theme') === 'dark' ||
-      doc.getAttribute('data-theme') !== 'light'
-    );
-  });
+  const [domDark, setDomDark] = useState<boolean>(false);
 
   useEffect(() => {
-    const readFromDOM = () => {
-      const doc = document.documentElement;
-      const isDarkMode =
-        doc.classList.contains('dark') ||
-        doc.getAttribute('data-theme') === 'dark' ||
-        (doc.getAttribute('data-theme') !== 'light' &&
-          !doc.classList.contains('light'));
-      setIsDark(isDarkMode);
-    };
+    setHasMounted(true);
+    const sync = () => setDomDark(readDomDark());
+    sync();
 
-    readFromDOM();
-
-    const onEvent = () => readFromDOM();
-    window.addEventListener('theme-change', onEvent);
-
-    const observer = new MutationObserver(readFromDOM);
+    window.addEventListener('theme-change', sync);
+    const observer = new MutationObserver(sync);
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['class', 'data-theme'],
     });
 
     return () => {
-      window.removeEventListener('theme-change', onEvent);
+      window.removeEventListener('theme-change', sync);
       observer.disconnect();
     };
   }, []);
+
+  // Client-authoritative dark state once mounted (prevents dark->light flash on WebGL Canvas)
+  const isDark = hasMounted
+    ? resolvedTheme
+      ? resolvedTheme === 'dark'
+      : domDark
+    : false;
 
   // ── Dynamic Books State from Database ────────────────────────────────────
   const [books, setBooks] = useState<BookData[]>(() => {
@@ -137,8 +136,15 @@ export default function Hardback({
   const selectedIndexRef = useRef<number>(-1);
 
   const [activeIndex, setActiveIndex] = useState<number>(initialCenterIndex);
-  const [hoverIndex, setHoverIndex] = useState<number>(-1);
   const hoverIndexRef = useRef<number>(-1);
+
+  const syncCursor = useCallback((pointer: boolean) => {
+    const el = sectionRef.current;
+    if (el) {
+      el.style.cursor =
+        pointer && modeRef.current === 'browsing' ? 'pointer' : 'default';
+    }
+  }, []);
 
   const positionRef = useRef<number>(initialCenterIndex);
   const targetRef = useRef<number>(initialCenterIndex);
@@ -165,13 +171,13 @@ export default function Hardback({
     }
   }, [books.length, mode]);
 
-  // ── Entrance Animation (starts once 3D Canvas mounts so late arrival glides smoothly) ──
+  // ── Entrance Animation (starts once 3D Canvas & all book meshes finish mounting; resumes cleanly without 0-flash in StrictMode) ──
   useEffect(() => {
-    if (!sceneReady) return;
-    enterProgressRef.current = 0;
+    if (!sceneReady || modeRef.current !== 'entering') return;
+    const remaining = Math.max(0.01, 1 - enterProgressRef.current);
     const tween = gsap.to(enterProgressRef, {
       current: 1,
-      duration: 2.0, // ENTRANCE_DURATION
+      duration: 2.0 * remaining, // ENTRANCE_DURATION
       ease: 'none',
       onUpdate: () => {
         requestSceneRenderRef.current();
@@ -188,22 +194,14 @@ export default function Hardback({
     };
   }, [sceneReady]);
 
-  // Preload remaining shelf covers & textures silently in background (dynamic import keeps three out of initial shell)
+  // Preload remaining shelf covers in background once WebGL context is ready, prioritized outward from center
   useEffect(() => {
-    if (!books || books.length === 0) return;
+    if (!sceneReady || !books || books.length === 0) return;
     let cancelled = false;
     const warm = async () => {
-      if (typeof document !== 'undefined' && 'fonts' in document) {
-        try {
-          await document.fonts.ready;
-        } catch {
-          // ignore
-        }
-      }
-      if (cancelled) return;
       const { preloadBookAssets } = await import('./hardback-textures');
       if (!cancelled) {
-        await preloadBookAssets(books);
+        await preloadBookAssets(books, Math.round(positionRef.current));
         requestSceneRenderRef.current();
       }
     };
@@ -211,83 +209,23 @@ export default function Hardback({
     return () => {
       cancelled = true;
     };
-  }, [books]);
-  // ── Hero Title Cascade (700ms delayed GSAP 3D page flip) ─────────────────
+  }, [sceneReady, books]);
+
+  // Pre-render inside spread canvases 1 book per idle slice once shelf settles so opening any book is instant
   useEffect(() => {
-    const letters = titleRef.current?.querySelectorAll('.title-letter');
-    if (!letters || letters.length === 0) return;
-
-    const tl = gsap.timeline({ delay: 0.7 });
-
-    tl.fromTo(
-      letters,
-      {
-        rotateX: -90,
-        z: -45,
-        y: 30,
-        scaleY: 0.42,
-        scaleX: 0.96,
-        opacity: 0,
-        transformOrigin: '50% 100%',
-      },
-      {
-        rotateX: 0,
-        z: 0,
-        y: 0,
-        scaleY: 1,
-        scaleX: 1,
-        opacity: 1,
-        duration: 1.1,
-        ease: 'back.out(1.15)',
-        stagger: { each: 0.028, from: 'center' },
-        force3D: true,
+    if (!sceneReady || mode !== 'browsing' || !books || books.length === 0) return;
+    let cancelled = false;
+    let cancelIdle: (() => void) | null = null;
+    import('./hardback-textures').then(({ warmInsideSpreadAssets }) => {
+      if (!cancelled) {
+        cancelIdle = warmInsideSpreadAssets(books, Math.round(positionRef.current));
       }
-    );
-
-    // Settle pulse like ink soaking into paper
-    tl.to(
-      letters,
-      {
-        scale: 1.025,
-        duration: 0.16,
-        ease: 'sine.out',
-        stagger: { each: 0.012, from: 'center' },
-      },
-      '-=0.55'
-    );
-    tl.to(
-      letters,
-      {
-        scale: 1,
-        duration: 0.32,
-        ease: 'sine.inOut',
-        stagger: { each: 0.012, from: 'center' },
-      },
-      '-=0.08'
-    );
-
-    if (subtitleRef.current) {
-      tl.fromTo(
-        subtitleRef.current,
-        { autoAlpha: 0, y: 14 },
-        { autoAlpha: 1, y: 0, duration: 0.65, ease: 'power3.out' },
-        '-=0.4'
-      );
-    }
-
-    if (activeLineRef.current) {
-      tl.fromTo(
-        activeLineRef.current,
-        { autoAlpha: 0, y: 10, scaleX: 0.9, transformOrigin: '50% 50%' },
-        { autoAlpha: 1, y: 0, scaleX: 1, duration: 0.6, ease: 'power3.out' },
-        '-=0.45'
-      );
-    }
-
+    });
     return () => {
-      tl.kill();
+      cancelled = true;
+      cancelIdle?.();
     };
-  }, []);
+  }, [sceneReady, mode, books]);
 
   // ── Open Book Flow ───────────────────────────────────────────────────────
   const openBook = useCallback((index: number) => {
@@ -300,6 +238,7 @@ export default function Hardback({
     modeRef.current = 'opening';
     targetRef.current = index;
     velocityRef.current = 0;
+    syncCursor(false);
 
     gsap.killTweensOf(positionRef);
     gsap.killTweensOf(openProgressRef);
@@ -333,27 +272,36 @@ export default function Hardback({
         current: 1,
         duration: OPEN_DURATION,
         ease: 'power2.inOut',
+        onUpdate: () => {
+          requestSceneRenderRef.current();
+        },
         onComplete: () => {
           setMode('open');
           modeRef.current = 'open';
+          requestSceneRenderRef.current();
         },
       });
     };
 
     if (isCentred) {
       positionRef.current = index; // snap sub-pixel drift
+      requestSceneRenderRef.current();
       startOpening();
     } else {
       // Side click: briskly center and immediately bloom open without lag
       const snapDur = Math.min(0.26, 0.12 + distance * 0.04);
+      requestSceneRenderRef.current();
       gsap.to(positionRef, {
         current: index,
         duration: snapDur,
         ease: 'power2.out',
+        onUpdate: () => {
+          requestSceneRenderRef.current();
+        },
         onComplete: startOpening,
       });
     }
-  }, []);
+  }, [syncCursor]);
 
   // ── Close Book Flow ──────────────────────────────────────────────────────
   const closeBook = useCallback(() => {
@@ -380,15 +328,20 @@ export default function Hardback({
     }
 
     gsap.killTweensOf(openProgressRef);
+    requestSceneRenderRef.current();
     gsap.to(openProgressRef, {
       current: 0,
       duration: CLOSE_DURATION,
       ease: 'power2.inOut',
+      onUpdate: () => {
+        requestSceneRenderRef.current();
+      },
       onComplete: () => {
         setSelectedIndex(-1);
         selectedIndexRef.current = -1;
         setMode('browsing');
         modeRef.current = 'browsing';
+        requestSceneRenderRef.current();
       },
     });
   }, []);
@@ -403,17 +356,20 @@ export default function Hardback({
     [openBook, closeBook]
   );
 
-  const handleBookHover = useCallback((index: number) => {
-    setHoverIndex(index);
-    hoverIndexRef.current = index;
-    requestSceneRenderRef.current();
-  }, []);
+  const handleBookHover = useCallback(
+    (index: number) => {
+      hoverIndexRef.current = index;
+      syncCursor(true);
+      requestSceneRenderRef.current();
+    },
+    [syncCursor]
+  );
 
   const handleBookOut = useCallback(() => {
-    setHoverIndex(-1);
     hoverIndexRef.current = -1;
+    syncCursor(false);
     requestSceneRenderRef.current();
-  }, []);
+  }, [syncCursor]);
 
   // ── Buy Panel Stagger Reveal & Hide Effect ────────────────────────────────
   useEffect(() => {
@@ -618,26 +574,27 @@ export default function Hardback({
     };
   }, [closeBook, openBook, books.length]);
 
-  // ── Flip Title Helper (memoized so slider updates never re-create spans) ─
+  // ── Flip Title Helper (compositor CSS keyframes run off the JS thread so WebGL never stalls text) ─
   const titleLetters = useMemo(() => {
     const text = 'The Excelsior Shelf';
-    return Array.from(text).map((char, i) => (
-      <span
-        key={`ti-shelf-${i}`}
-        className="title-letter inline-block"
-        style={{
-          transformOrigin: '50% 100%',
-          transformStyle: 'preserve-3d',
-          backfaceVisibility: 'hidden',
-          willChange: 'transform, opacity',
-          fontStyle: 'normal',
-          fontWeight: 500,
-          whiteSpace: 'pre',
-        }}
-      >
-        {char === ' ' ? '\u00A0' : char}
-      </span>
-    ));
+    const center = (text.length - 1) / 2;
+    return Array.from(text).map((char, i) => {
+      const delayMs = 700 + Math.round(Math.abs(i - center) * 28);
+      return (
+        <span
+          key={`ti-shelf-${i}`}
+          className="title-letter inline-block shelf-letter-flip"
+          style={{
+            fontStyle: 'normal',
+            fontWeight: 500,
+            whiteSpace: 'pre',
+            animationDelay: `${delayMs}ms`,
+          }}
+        >
+          {char === ' ' ? '\u00A0' : char}
+        </span>
+      );
+    });
   }, []);
 
   const activeBook: BookData = useMemo(() => {
@@ -654,47 +611,46 @@ export default function Hardback({
     <section
       ref={sectionRef}
       aria-label="Hardback 3D Interactive Bookshelf Section"
-      className="relative isolate w-full h-screen overflow-hidden select-none"
+      className="relative isolate w-full h-screen overflow-hidden select-none bg-[#f5efe2] text-[#1a1310] dark:bg-[#1a130a] dark:text-[#f3ecd8]"
       style={{
-        backgroundColor: isDark ? '#1a130a' : '#f5efe2',
-        color: isDark ? '#f3ecd8' : '#1a1310',
-        cursor: hoverIndex >= 0 && mode === 'browsing' ? 'pointer' : 'default',
+        cursor: 'default',
       }}
     >
-      {/* 1. Dark Theme Reading Room Photograph */}
+      {/* 1. Dark Theme Reading Room Photograph (CSS dark: prevents any night flash in day mode) */}
       <div
-        className="absolute inset-0 pointer-events-none"
+        className={`absolute inset-0 pointer-events-none opacity-0 dark:opacity-100 ${
+          hasMounted ? 'transition-[opacity,transform] duration-600 ease-out' : ''
+        }`}
         style={{
           backgroundImage: `url(${BG_IMAGE_DARK})`,
           backgroundSize: 'cover',
           backgroundPosition: 'center bottom',
           backgroundRepeat: 'no-repeat',
-          opacity: isDark ? 1 : 0,
           transform: mode === 'open' || mode === 'opening' ? 'scale(1.04)' : 'scale(1)',
-          transition: 'opacity 600ms ease, transform 700ms ease',
         }}
       />
 
       {/* 2. Light Theme Reading Room Photograph */}
       <div
-        className="absolute inset-0 pointer-events-none"
+        className={`absolute inset-0 pointer-events-none opacity-100 dark:opacity-0 ${
+          hasMounted ? 'transition-[opacity,transform] duration-600 ease-out' : ''
+        }`}
         style={{
           backgroundImage: `url(${BG_IMAGE_LIGHT})`,
           backgroundSize: 'cover',
           backgroundPosition: 'center bottom',
           backgroundRepeat: 'no-repeat',
-          opacity: isDark ? 0 : 1,
           transform: mode === 'open' || mode === 'opening' ? 'scale(1.04)' : 'scale(1)',
-          transition: 'opacity 600ms ease, transform 700ms ease',
         }}
       />
 
-      {/* 2b. Soft Focus Backdrop Veil (opacity-only transition avoids animating CSS filter blur per frame) */}
+      {/* 2b. Soft Focus Backdrop Veil (blur compositor pass only active during open/close states) */}
       <div
-        className="absolute inset-0 pointer-events-none backdrop-blur-md transition-opacity duration-500"
+        className={`absolute inset-0 pointer-events-none transition-opacity duration-500 bg-[#f5efe2]/20 dark:bg-[#120c06]/22 ${
+          mode === 'open' || mode === 'opening' || mode === 'closing' ? 'backdrop-blur-md' : 'invisible'
+        }`}
         style={{
           opacity: mode === 'open' || mode === 'opening' ? 1 : 0,
-          backgroundColor: isDark ? 'rgba(18, 12, 6, 0.22)' : 'rgba(245, 239, 226, 0.20)',
         }}
       />
 
@@ -707,29 +663,30 @@ export default function Hardback({
         }}
       />
 
-      {/* 4. WebGL R3F Canvas */}
+      {/* 4. WebGL R3F Canvas (mounts cleanly after client theme sync so Day/Night lights never flash) */}
       <div className="absolute inset-0 z-10">
-        <HardbackScene
-          books={books}
-          isDark={isDark}
-          isMobile={isMobile}
-          isSettled={mode !== 'entering'}
-          activeIndex={activeIndex}
-          selectedIndex={selectedIndex}
-          requestRenderRef={requestSceneRenderRef}
-          onSceneReady={handleSceneReady}
-          onActiveIndexChange={setActiveIndex}
-          positionRef={positionRef}
-          targetRef={targetRef}
-          modeRef={modeRef}
-          selectedIndexRef={selectedIndexRef}
-          openProgressRef={openProgressRef}
-          enterProgressRef={enterProgressRef}
-          hoverIndexRef={hoverIndexRef}
-          onBookClick={handleBookClick}
-          onBookHover={handleBookHover}
-          onBookOut={handleBookOut}
-        />
+        {hasMounted && (
+          <HardbackScene
+            books={books}
+            isDark={isDark}
+            isMobile={isMobile}
+            isSettled={mode !== 'entering'}
+            selectedIndex={selectedIndex}
+            requestRenderRef={requestSceneRenderRef}
+            onSceneReady={handleSceneReady}
+            onActiveIndexChange={setActiveIndex}
+            positionRef={positionRef}
+            targetRef={targetRef}
+            modeRef={modeRef}
+            selectedIndexRef={selectedIndexRef}
+            openProgressRef={openProgressRef}
+            enterProgressRef={enterProgressRef}
+            hoverIndexRef={hoverIndexRef}
+            onBookClick={handleBookClick}
+            onBookHover={handleBookHover}
+            onBookOut={handleBookOut}
+          />
+        )}
       </div>
 
       {/* 5. Top HTML Chrome: Title, Subtitle & Active Line */}
@@ -739,10 +696,9 @@ export default function Hardback({
       >
         <div
           ref={titleRef}
-          className="text-[clamp(38px,5.6vw,92px)] leading-[0.92] tracking-[-0.04em] font-medium"
+          className="text-[clamp(38px,5.6vw,92px)] leading-[0.92] tracking-[-0.04em] font-medium text-[#1a1310] dark:text-[#f3ecd8]"
           style={{
             fontFamily: 'var(--font-playfair), serif',
-            color: isDark ? '#f3ecd8' : '#1a1310',
             perspective: '1200px',
             perspectiveOrigin: '50% 90%',
             transformStyle: 'preserve-3d',
@@ -753,13 +709,11 @@ export default function Hardback({
 
         <div
           ref={subtitleRef}
-          className="mt-3 text-center whitespace-nowrap tracking-[0.025em] italic font-normal"
+          className="mt-3 text-center whitespace-nowrap tracking-[0.025em] italic font-normal shelf-subtle-reveal text-[rgba(26,19,16,0.75)] dark:text-[rgba(245,239,226,0.72)]"
           style={{
-            color: isDark
-              ? 'rgba(245, 239, 226, 0.72)'
-              : 'rgba(26, 19, 16, 0.75)',
             fontFamily: 'var(--font-lora), Georgia, serif',
             fontSize: 'clamp(13px, 1.15vw, 16px)',
+            animationDelay: '1.45s',
           }}
         >
           {books.length} {books.length === 1 ? 'essential read' : 'essential reads'} — from midnight essays to timeless volumes.
@@ -767,12 +721,12 @@ export default function Hardback({
 
         <div
           ref={activeLineRef}
-          className="mt-6 flex flex-col md:flex-row items-center gap-2 md:gap-3 text-[13px] md:text-[14px] font-medium"
+          className="mt-6 flex flex-col md:flex-row items-center gap-2 md:gap-3 text-[13px] md:text-[14px] font-medium shelf-subtle-reveal text-[#9a5e2c] dark:text-[#d4a25a]"
           style={{
-            color: isDark ? '#d4a25a' : '#9a5e2c',
             fontFamily:
               'var(--font-martel), var(--font-noto-devanagari), var(--font-lora), Georgia, serif',
             letterSpacing: '0.03em',
+            animationDelay: '1.6s',
           }}
         >
           <span className="hidden md:block h-px w-10 bg-current opacity-40" />
@@ -790,25 +744,20 @@ export default function Hardback({
         ref={buyPanelRef}
         aria-label={`${selectedBook.title} — details`}
         className="absolute pointer-events-auto opacity-0 z-30
+          text-[#1a1310] dark:text-[#f3ecd8]
           md:top-1/2 md:-translate-y-1/2 md:translate-x-0 md:left-[calc(50%+3.5vw)]
           md:w-[min(440px,38vw)] md:max-h-[78vh] md:bottom-auto
           top-[56vh] bottom-[3vh] left-1/2 -translate-x-1/2 w-[92vw] max-w-[520px]
           overflow-y-auto touch-pan-y overscroll-contain"
         style={{
           visibility: 'hidden',
-          color: isDark ? '#f3ecd8' : '#1a1310',
         }}
         data-no-drag
       >
         <div className="buy-panel-content px-2 py-2 pb-20 md:px-1 md:py-2">
           {/* Top row: Eyebrow + Close icon */}
           <div className="flex items-center justify-between gap-4">
-            <div
-              className="text-[10.5px] md:text-[11px] tracking-[0.24em] uppercase font-medium"
-              style={{
-                color: isDark ? 'rgba(243, 236, 216, 0.75)' : 'rgba(26, 19, 16, 0.65)',
-              }}
-            >
+            <div className="text-[10.5px] md:text-[11px] tracking-[0.24em] uppercase font-medium text-[rgba(26,19,16,0.65)] dark:text-[rgba(243,236,216,0.75)]">
               {selectedBook.categoryBadge || (selectedBook.language === 'hi' ? 'साप्ताहिक कृति · फरवरी २०२५' : 'Read of the Week · Feb 2025')}
             </div>
             <motion.button
@@ -841,12 +790,7 @@ export default function Hardback({
               href={selectedBook.readLink || selectedBook.retailers?.[0]?.url || '/publications'}
               target="_blank"
               rel="noopener noreferrer"
-              className="md:hidden inline-flex ml-2 align-middle h-8 w-8 items-center justify-center rounded-full border backdrop-blur-sm transition-transform active:scale-95"
-              style={{
-                color: isDark ? '#ffffff' : '#1a1310',
-                backgroundColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(26, 19, 16, 0.06)',
-                borderColor: isDark ? 'rgba(255, 255, 255, 0.32)' : 'rgba(26, 19, 16, 0.25)',
-              }}
+              className="md:hidden inline-flex ml-2 align-middle h-8 w-8 items-center justify-center rounded-full border backdrop-blur-sm transition-transform active:scale-95 text-[#1a1310] bg-[rgba(26,19,16,0.06)] border-[rgba(26,19,16,0.25)] dark:text-white dark:bg-white/12 dark:border-white/32"
               aria-label={`Read ${selectedBook.title}`}
             >
               <ArrowUpRight size={15} strokeWidth={1.8} />
@@ -855,9 +799,8 @@ export default function Hardback({
 
           {/* Author */}
           <div
-            className="mt-1.5 md:mt-2 text-[clamp(14px,3.8vw,16px)] tracking-[0.02em]"
+            className="mt-1.5 md:mt-2 text-[clamp(14px,3.8vw,16px)] tracking-[0.02em] text-[rgba(26,19,16,0.9)] dark:text-[rgba(243,236,216,0.95)]"
             style={{
-              color: isDark ? 'rgba(243, 236, 216, 0.95)' : 'rgba(26, 19, 16, 0.9)',
               fontFamily:
                 'var(--font-lora), var(--font-martel), Georgia, serif',
             }}
@@ -868,9 +811,8 @@ export default function Hardback({
 
           {/* Synopsis filling available space with fluid sizing */}
           <p
-            className="mt-4 md:mt-5 w-full leading-[1.7] line-clamp-4 md:line-clamp-none text-[clamp(14px,3.8vw,16.5px)]"
+            className="mt-4 md:mt-5 w-full leading-[1.7] line-clamp-4 md:line-clamp-none text-[clamp(14px,3.8vw,16.5px)] text-[rgba(26,19,16,0.88)] dark:text-[rgba(243,236,216,0.90)]"
             style={{
-              color: isDark ? 'rgba(243, 236, 216, 0.90)' : 'rgba(26, 19, 16, 0.88)',
               fontFamily:
                 'var(--font-lora), var(--font-martel), Georgia, serif',
             }}
@@ -880,9 +822,8 @@ export default function Hardback({
 
           {/* Excerpt blockquote filling available space */}
           <blockquote
-            className="mt-4 md:mt-5 w-full pl-3.5 md:pl-4 border-l-2 border-amber-500/50 dark:border-amber-300/40 italic leading-[1.65] line-clamp-3 md:line-clamp-none text-[clamp(13px,3.5vw,15.5px)]"
+            className="mt-4 md:mt-5 w-full pl-3.5 md:pl-4 border-l-2 border-amber-500/50 dark:border-amber-300/40 italic leading-[1.65] line-clamp-3 md:line-clamp-none text-[clamp(13px,3.5vw,15.5px)] text-[rgba(26,19,16,0.82)] dark:text-[rgba(243,236,216,0.88)]"
             style={{
-              color: isDark ? 'rgba(243, 236, 216, 0.88)' : 'rgba(26, 19, 16, 0.82)',
               fontFamily:
                 'var(--font-lora), var(--font-martel), Georgia, serif',
             }}

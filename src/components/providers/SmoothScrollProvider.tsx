@@ -55,6 +55,7 @@ function NativeMobileScrollReset() {
 }
 
 export function SmoothScrollProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
@@ -64,8 +65,8 @@ export function SmoothScrollProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('resize', check);
   }, []);
 
-  // Use native 120Hz hardware touch momentum on phones; keep Lenis on desktop.
-  if (isMobile) {
+  // Use native 120Hz hardware touch momentum on phones, and skip Lenis RAF loop on scroll-locked /editors-shelf
+  if (isMobile || pathname === '/editors-shelf') {
     return (
       <>
         <NativeMobileScrollReset />

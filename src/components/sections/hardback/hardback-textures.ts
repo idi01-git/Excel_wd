@@ -2,6 +2,14 @@ import * as THREE from 'three';
 import { BookData } from './hardback-data';
 import { getOptimizedCoverUrl } from '@/lib/image-optimization';
 import { HERO_IMAGE_CACHE } from '@/lib/cardwall-events';
+import {
+  BOOK_IMAGE_CACHE,
+  getCenterOutOrder,
+  getShelfCoverTargetWidth,
+  preloadBookImage,
+} from '@/lib/hardback-image-cache';
+
+export { BOOK_IMAGE_CACHE, getCenterOutOrder, getShelfCoverTargetWidth, preloadBookImage };
 
 export const SERIF_STACK = `"Playfair Display", "Rozha One", "Martel", "Noto Serif Devanagari", "Lora", "Cormorant Garamond", Georgia, serif`;
 export const SANS_STACK = `"Noto Sans Devanagari", "Outfit", "Inter", "Helvetica Neue", Arial, sans-serif`;
@@ -435,12 +443,37 @@ export function getFontStacks(book: BookData) {
 }
 
 // ── Global In-Memory Caches for 3D Book Assets ──────────────────────────────
-export const BOOK_IMAGE_CACHE = new Map<string, HTMLImageElement>();
 const COVER_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
 const SPINE_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
 const BACK_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
 const INSIDE_PAGE_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
 const INSIDE_COVER_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
+const FONT_REDRAW_HOOKED = new WeakSet<THREE.CanvasTexture>();
+
+function scheduleFontRedraw(
+  tex: THREE.CanvasTexture,
+  redraw: () => void,
+  onAsyncUpdate?: () => void
+) {
+  if (
+    typeof document === 'undefined' ||
+    !('fonts' in document) ||
+    document.fonts.status === 'loaded' ||
+    FONT_REDRAW_HOOKED.has(tex)
+  ) {
+    return;
+  }
+  FONT_REDRAW_HOOKED.add(tex);
+  document.fonts.ready
+    .then(() => {
+      redraw();
+      tex.needsUpdate = true;
+      onAsyncUpdate?.();
+    })
+    .catch(() => {
+      // Ignore font load failures
+    });
+}
 
 export function clearTextTextureCaches() {
   SPINE_TEX_CACHE.clear();
@@ -450,78 +483,81 @@ export function clearTextTextureCaches() {
 }
 
 /**
- * Preload an individual book image into in-memory cache
+ * Preloads cover images prioritized from the active center outward
  */
-export function preloadBookImage(src: string): Promise<HTMLImageElement> {
-  if (BOOK_IMAGE_CACHE.has(src)) {
-    const cached = BOOK_IMAGE_CACHE.get(src)!;
-    if (cached.complete && cached.naturalWidth > 0) {
-      return Promise.resolve(cached);
-    }
-  }
-
-  return new Promise((resolve) => {
-    const img = new Image();
-    if (src.startsWith('http://') || src.startsWith('https://')) {
-      img.crossOrigin = 'anonymous';
-    }
-    const onDone = async () => {
-      try {
-        if ('decode' in img) {
-          await img.decode();
-        }
-      } catch {
-        // Ignore decode failures (older browser / progressive stream)
-      }
-      BOOK_IMAGE_CACHE.set(src, img);
-      resolve(img);
-    };
-    img.onload = onDone;
-    img.onerror = () => {
-      resolve(img);
-    };
-    img.src = src;
-    if (img.complete && img.naturalWidth > 0) {
-      onDone();
-    }
-  });
-}
-
-/**
- * Preloads all book textures and cover images for a list of books
- */
-export async function preloadBookAssets(books: BookData[]): Promise<void> {
-  const promises: Promise<any>[] = [];
-  for (const book of books) {
-    if (book.coverImage) {
-      promises.push(preloadBookImage(getOptimizedCoverUrl(book.coverImage, 800)));
+export async function preloadBookAssets(
+  books: BookData[],
+  centerIndex = Math.floor(books.length / 2)
+): Promise<void> {
+  const order = getCenterOutOrder(books.length, centerIndex);
+  const targetWidth = getShelfCoverTargetWidth();
+  const promises: Promise<HTMLImageElement>[] = [];
+  for (let idx = 0; idx < order.length; idx++) {
+    const book = books[order[idx]];
+    if (book?.coverImage) {
+      const priority = idx < 3 ? 'high' : 'low';
+      promises.push(preloadBookImage(getOptimizedCoverUrl(book.coverImage, targetWidth), priority));
     }
   }
   await Promise.allSettled(promises);
-  // Pre-generate textures so they are instant in WebGL
-  for (const book of books) {
-    makeSpineTexture(book);
-    makeCoverTexture(book);
-    makeBackCoverTexture(book);
-  }
 }
 
 /**
- * Procedural Spine Texture (240 x 1024)
- * Top-to-bottom vertical title with foil stamped accents, raised bands & imprint
+ * Lazily pre-renders inside spread textures 1 book per browser idle slice so click-to-open is instant
  */
-export function makeSpineTexture(book: BookData): THREE.CanvasTexture {
-  const cacheKey = `${book.id}-${book.spineColor}-${book.spineTextColor}-${book.title}`;
-  if (SPINE_TEX_CACHE.has(cacheKey)) {
-    return SPINE_TEX_CACHE.get(cacheKey)!;
-  }
+export function warmInsideSpreadAssets(
+  books: BookData[],
+  centerIndex = Math.floor(books.length / 2)
+): () => void {
+  if (typeof window === 'undefined' || books.length === 0) return () => {};
+  const order = getCenterOutOrder(books.length, centerIndex);
+  let cursor = 0;
+  let cancelled = false;
+  let idleHandle: number | null = null;
+  let timerHandle: ReturnType<typeof setTimeout> | null = null;
+  const win = window as Window & {
+    requestIdleCallback?: (cb: (deadline: { timeRemaining: () => number }) => void, opts?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
 
-  const W = 240;
-  const H = 1024;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d')!;
+  const scheduleNext = () => {
+    if (cancelled || cursor >= order.length) return;
+    if (typeof win.requestIdleCallback === 'function') {
+      idleHandle = win.requestIdleCallback(runStep, { timeout: 600 });
+    } else {
+      timerHandle = setTimeout(runStep, 48);
+    }
+  };
+
+  const runStep = () => {
+    if (cancelled || cursor >= order.length) return;
+    const book = books[order[cursor++]];
+    if (book) {
+      makeInsidePageTexture(book);
+      makeInsideCoverTexture(book);
+    }
+    scheduleNext();
+  };
+
+  scheduleNext();
+
+  return () => {
+    cancelled = true;
+    if (idleHandle !== null && typeof win.cancelIdleCallback === 'function') {
+      win.cancelIdleCallback(idleHandle);
+    }
+    if (timerHandle !== null) {
+      clearTimeout(timerHandle);
+    }
+  };
+}
+
+function drawSpineCanvas(
+  ctx: CanvasRenderingContext2D,
+  book: BookData,
+  W: number,
+  H: number
+) {
   const fonts = getFontStacks(book);
 
   // Background cloth color
@@ -589,11 +625,35 @@ export function makeSpineTexture(book: BookData): THREE.CanvasTexture {
   ctx.globalAlpha = 0.8;
   ctx.fillText('EXC', W / 2, H - 75);
   ctx.globalAlpha = 1;
+}
+
+/**
+ * Procedural Spine Texture (240 x 1024)
+ * Top-to-bottom vertical title with foil stamped accents, raised bands & imprint
+ */
+export function makeSpineTexture(
+  book: BookData,
+  onAsyncUpdate?: () => void
+): THREE.CanvasTexture {
+  const cacheKey = `${book.id}-${book.spineColor}-${book.spineTextColor}-${book.title}`;
+  if (SPINE_TEX_CACHE.has(cacheKey)) {
+    return SPINE_TEX_CACHE.get(cacheKey)!;
+  }
+
+  const W = 240;
+  const H = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+
+  drawSpineCanvas(ctx, book, W, H);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
   tex.needsUpdate = true;
+  scheduleFontRedraw(tex, () => drawSpineCanvas(ctx, book, W, H), onAsyncUpdate);
   SPINE_TEX_CACHE.set(cacheKey, tex);
   return tex;
 }
@@ -644,7 +704,9 @@ export function makeCoverTexture(
   };
 
   // If already loaded in cache, draw synchronously right now
-  const optimizedCoverUrl = book.coverImage ? getOptimizedCoverUrl(book.coverImage, 800) : '';
+  const optimizedCoverUrl = book.coverImage
+    ? getOptimizedCoverUrl(book.coverImage, getShelfCoverTargetWidth())
+    : '';
   let drawnFromCache = false;
   const cachedImg =
     (optimizedCoverUrl ? BOOK_IMAGE_CACHE.get(optimizedCoverUrl) : undefined) ||
@@ -669,10 +731,10 @@ export function makeCoverTexture(
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
   tex.needsUpdate = true;
 
-  // Asynchronous backup load in case not yet cached
+  // Asynchronous backup load in case not yet cached, plus font redraw for procedural covers
   if (optimizedCoverUrl && !drawnFromCache) {
     preloadBookImage(optimizedCoverUrl).then((img) => {
       if (img.complete && img.naturalWidth > 0) {
@@ -683,6 +745,12 @@ export function makeCoverTexture(
         onAsyncUpdate?.();
       }
     });
+  } else if (!book.coverImage) {
+    scheduleFontRedraw(
+      tex,
+      () => renderProceduralCoverContent(ctx, book, W, H, foil),
+      onAsyncUpdate
+    );
   }
 
   COVER_TEX_CACHE.set(cacheKey, tex);
@@ -787,18 +855,21 @@ export function makeBackCoverTexture(book: BookData): THREE.CanvasTexture {
     return BACK_TEX_CACHE.get(cacheKey)!;
   }
 
-  const W = 720;
-  const H = 1080;
+  const W = 360;
+  const H = 540;
+  const LOGICAL_W = 720;
+  const LOGICAL_H = 1080;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
   const fonts = getFontStacks(book);
 
   ctx.fillStyle = book.coverColor;
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-  drawClothWeave(ctx, W, H, 0.09);
+  drawClothWeave(ctx, LOGICAL_W, LOGICAL_H, 0.09);
 
   const foil = book.foilColor || book.coverTextColor || '#e7b55f';
 
@@ -806,7 +877,7 @@ export function makeBackCoverTexture(book: BookData): THREE.CanvasTexture {
   ctx.strokeStyle = foil;
   ctx.globalAlpha = 0.45;
   ctx.lineWidth = 2;
-  ctx.strokeRect(36, 36, W - 72, H - 72);
+  ctx.strokeRect(36, 36, LOGICAL_W - 72, LOGICAL_H - 72);
 
   // Center Imprint Badge
   ctx.fillStyle = foil;
@@ -814,23 +885,23 @@ export function makeBackCoverTexture(book: BookData): THREE.CanvasTexture {
   ctx.textBaseline = 'middle';
 
   ctx.beginPath();
-  ctx.arc(W / 2, H / 2 - 20, 48, 0, Math.PI * 2);
+  ctx.arc(LOGICAL_W / 2, LOGICAL_H / 2 - 20, 48, 0, Math.PI * 2);
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
   ctx.font = `700 24px ${fonts.serif}`;
   ctx.globalAlpha = 0.9;
-  ctx.fillText('EXC', W / 2, H / 2 - 20);
+  ctx.fillText('EXC', LOGICAL_W / 2, LOGICAL_H / 2 - 20);
 
   ctx.font = `600 16px ${fonts.mono}`;
   ctx.globalAlpha = 0.7;
-  ctx.fillText('THE COMPLETE SHELF', W / 2, H / 2 + 50);
-  ctx.fillText('CURATED EDITION', W / 2, H / 2 + 74);
+  ctx.fillText('THE COMPLETE SHELF', LOGICAL_W / 2, LOGICAL_H / 2 + 50);
+  ctx.fillText('CURATED EDITION', LOGICAL_W / 2, LOGICAL_H / 2 + 74);
   ctx.globalAlpha = 1;
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 2;
   tex.needsUpdate = true;
   BACK_TEX_CACHE.set(cacheKey, tex);
   return tex;

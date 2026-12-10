@@ -94,6 +94,16 @@ export function Wordmark() {
 
 // ─── Desktop Nav Item with Silky Magnetic Hover & Fluid Sub-Slider ───────────
 
+const prewarmShelfAssets = () => {
+  if (typeof window === 'undefined') return;
+  const isDark = document.documentElement.classList.contains('dark');
+  const img = new Image();
+  img.src = isDark ? '/images/night%20shelf.webp' : '/images/Day%20shelf%202.webp';
+  // Pre-fetch the 3D scene & texture chunks quietly so clicking Shelf opens without chunk delay
+  void import('@/components/sections/hardback/HardbackScene');
+  void import('@/components/sections/hardback/hardback-textures');
+};
+
 function NavItem({
   id,
   label,
@@ -120,6 +130,7 @@ function NavItem({
   const enter = () => {
     if (timer.current) clearTimeout(timer.current);
     setHoveredNav(id);
+    if (href === '/editors-shelf') prewarmShelfAssets();
     if (items) setOpen(true);
   };
 
@@ -426,6 +437,7 @@ export default function Navbar() {
   // Close submenu on route or toggle change
   useEffect(() => {
     if (!mobileOpen) setMobileSubmenu(null);
+    else prewarmShelfAssets();
   }, [mobileOpen]);
 
   // Primary Editorial Links for Full-Screen Mobile Curtain

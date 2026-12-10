@@ -1,8 +1,8 @@
 // src/components/sections/hardback/HardbackScene.tsx
 'use client';
 
-import React, { useRef, Suspense, useEffect, useState } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import React, { useRef, Suspense, useEffect, useState, useMemo } from 'react';
+import { Canvas, ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, Environment, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
 import { Book } from './Book';
@@ -35,6 +35,11 @@ const ENTRANCE_STAGGER = 0.055;
 const ENTRY_FROM_X = 14;
 const ENTRY_FROM_Z = -5;
 const ENTRY_FROM_Y_OFFSET = 0.6;
+const INITIAL_BOOK_POS: [number, number, number] = [
+  ENTRY_FROM_X,
+  SHELF_Y + ENTRY_FROM_Y_OFFSET,
+  ENTRY_FROM_Z,
+];
 
 // ── Math & Easing Helpers ───────────────────────────────────────────────────
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -48,27 +53,48 @@ const smoothstep = (t: number, a: number, b: number) => {
 };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
+const CAMERA_CONFIG = { position: [0, 2.7, 11.95] as [number, number, number], fov: 36, near: 0.1, far: 80 };
+const GL_CONFIG_DESKTOP = { antialias: true, alpha: true, stencil: false, powerPreference: 'high-performance' as const };
+const GL_CONFIG_MOBILE = { antialias: false, alpha: true, stencil: false, powerPreference: 'high-performance' as const };
+const VSM_SHADOWS_CONFIG = { type: THREE.VSMShadowMap };
+const SEEN_OPACITY_MATS = new Set<THREE.Material>();
+
+function ensureScratchLength(
+  bufRef: React.MutableRefObject<Float64Array>,
+  len: number
+): Float64Array {
+  if (bufRef.current.length < len) {
+    bufRef.current = new Float64Array(len);
+  }
+  return bufRef.current;
+}
+
 /**
- * Continuous shelf layout with fractional coverness
+ * Allocation-free continuous shelf layout written into reusable typed buffers
  */
-function layoutShelf(position: number, books: BookData[] = BOOKS) {
+function layoutShelfInto(
+  position: number,
+  books: BookData[],
+  widths: Float64Array,
+  covs: Float64Array,
+  lefts: Float64Array,
+  centres: Float64Array
+): number {
   const N = books.length;
   // Strictly clamp position to [0, N - 1] so fractional coverness and anchor never drift beyond bounds
   const clampedPos = Math.max(0, Math.min(N - 1, position));
-  const widths: number[] = [];
-  const cov: number[] = [];
 
   for (let i = 0; i < N; i++) {
     const relP = i - clampedPos;
     const c = Math.max(0, 1 - Math.abs(relP));
-    cov.push(c);
+    covs[i] = c;
     const expanded = books[i].width + COVER_PADDING;
-    widths.push(SHELF_PITCH + (expanded - SHELF_PITCH) * c);
+    widths[i] = SHELF_PITCH + (expanded - SHELF_PITCH) * c;
   }
 
-  const lefts: number[] = [0];
-  for (let i = 1; i < N; i++) lefts.push(lefts[i - 1] + widths[i - 1]);
-  const centres = widths.map((w, i) => lefts[i] + w / 2);
+  lefts[0] = 0;
+  for (let i = 1; i < N; i++) lefts[i] = lefts[i - 1] + widths[i - 1];
+  for (let i = 0; i < N; i++) centres[i] = lefts[i] + widths[i] * 0.5;
 
   // Anchor: x value at the slider's current fractional position
   const lo = Math.floor(clampedPos);
@@ -76,45 +102,74 @@ function layoutShelf(position: number, books: BookData[] = BOOKS) {
   const frac = clampedPos - lo;
   const safeLo = Math.max(0, Math.min(N - 1, lo));
   const safeHi = Math.max(0, Math.min(N - 1, hi));
-  const anchor = lerp(centres[safeLo] || 0, centres[safeHi] || centres[safeLo] || 0, frac);
-
-  return {
-    centres,
-    covernesses: cov,
-    anchor,
-  };
+  return lerp(centres[safeLo] || 0, centres[safeHi] || centres[safeLo] || 0, frac);
 }
 
 /**
- * Recursively applies opacity to meshes in a group
+ * Recursively applies opacity to deduplicated meshes in a group and fades shadows
  */
-/**
- * Recursively applies opacity to meshes in a group and fades shadows
- */
-function applyGroupOpacity(group: THREE.Group, opacity: number) {
+function applyGroupOpacity(
+  group: THREE.Group,
+  opacity: number,
+  allowDepthDisable = true
+) {
   const isHidden = opacity <= 0.01;
   const isFading = opacity < 0.999;
   group.visible = !isHidden;
+  SEEN_OPACITY_MATS.clear();
   group.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
       // Disable shadow casting as soon as the book begins receding and fading
       obj.castShadow = opacity > 0.5;
       if (obj.material) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        for (const m of mats) {
-          if (m && 'opacity' in m) {
-            const mat = m as THREE.Material & { opacity: number; transparent: boolean; depthWrite: boolean };
+        for (let idx = 0; idx < mats.length; idx++) {
+          const m = mats[idx];
+          if (m && !SEEN_OPACITY_MATS.has(m) && 'opacity' in m) {
+            SEEN_OPACITY_MATS.add(m);
+            const mat = m as THREE.Material & {
+              opacity: number;
+              transparent: boolean;
+              depthWrite: boolean;
+            };
             mat.opacity = opacity;
             if (mat.transparent !== isFading) {
               mat.transparent = isFading;
               mat.needsUpdate = true;
             }
-            mat.depthWrite = !isFading;
+            mat.depthWrite = allowDepthDisable ? !isFading : true;
           }
         }
       }
     }
   });
+  SEEN_OPACITY_MATS.clear();
+}
+
+// ── Scene Shader Warmup (runs once after all Book meshes attach) ───────────────
+function SceneWarmup({
+  readyToWarm,
+  onReady,
+}: {
+  readyToWarm: boolean;
+  onReady?: () => void;
+}) {
+  const { gl, scene, camera, invalidate } = useThree();
+  const warmedRef = useRef(false);
+
+  useEffect(() => {
+    if (!readyToWarm || warmedRef.current) return;
+    warmedRef.current = true;
+    try {
+      gl.compile(scene, camera);
+    } catch {
+      // Ignore driver-specific compile fallbacks
+    }
+    invalidate();
+    onReady?.();
+  }, [readyToWarm, gl, scene, camera, invalidate, onReady]);
+
+  return null;
 }
 
 // ── Camera Rig ──────────────────────────────────────────────────────────────
@@ -187,7 +242,7 @@ function StudioLights({
         color="#ffc89a"
       />
 
-      {enableEnvironment && <Environment resolution={256}>
+      {enableEnvironment && <Environment resolution={128}>
         <Lightformer
           form="rect"
           intensity={isDark ? 1.4 : 1.8}
@@ -253,7 +308,13 @@ function BookManager({
   const N = books.length;
   const hoverProgressRef = useRef<number[]>(new Array(N).fill(0));
   const lastOpacitiesRef = useRef<number[]>([]);
-  const lastCenterIdxRef = useRef<number>(-1);
+  const lastCenterIdxRef = useRef<number>(
+    Math.max(0, Math.min(Math.max(0, N - 1), Math.round(positionRef.current)))
+  );
+  const widthsBufRef = useRef<Float64Array>(new Float64Array(Math.max(16, N)));
+  const covBufRef = useRef<Float64Array>(new Float64Array(Math.max(16, N)));
+  const leftsBufRef = useRef<Float64Array>(new Float64Array(Math.max(16, N)));
+  const centresBufRef = useRef<Float64Array>(new Float64Array(Math.max(16, N)));
   const invalidate = useThree((state) => state.invalidate);
 
   useEffect(() => {
@@ -264,12 +325,17 @@ function BookManager({
     };
   }, [invalidate, requestRenderRef]);
 
-  useFrame(() => {
+  useFrame((_state, delta) => {
     const mode = modeRef.current;
     const selectedIdx = selectedIndexRef.current;
     const openProgress = openProgressRef.current;
     const enterProgress = enterProgressRef.current;
     const hoverIdx = hoverIndexRef.current;
+
+    // Frame-rate-independent damping referenced cleanly to 60Hz (clamped so first frame after idle never lurches)
+    const frameDt = Math.min(Math.max(delta || 1 / 60, 0.001), 1 / 45);
+    const sliderAlpha = 1 - Math.pow(1 - SLIDER_APPROACH, frameDt * 60);
+    const hoverAlpha = 1 - Math.pow(1 - 0.16, frameDt * 60);
 
     // 1. Slider Physics: Exponential Decay (No spring, no overshoot)
     if (mode === 'browsing') {
@@ -281,7 +347,7 @@ function BookManager({
       if (Math.abs(dx) < 0.0005) {
         positionRef.current = target;
       } else {
-        positionRef.current = Math.max(0, Math.min(maxIndex, pos + dx * SLIDER_APPROACH));
+        positionRef.current = Math.max(0, Math.min(maxIndex, pos + dx * sliderAlpha));
       }
     }
 
@@ -293,7 +359,18 @@ function BookManager({
       onActiveIndexChange?.(snappedCenter);
     }
 
-    const { centres, covernesses, anchor } = layoutShelf(currentPos, books);
+    const widthsBuf = ensureScratchLength(widthsBufRef, N);
+    const covernesses = ensureScratchLength(covBufRef, N);
+    const leftsBuf = ensureScratchLength(leftsBufRef, N);
+    const centres = ensureScratchLength(centresBufRef, N);
+    const anchor = layoutShelfInto(
+      currentPos,
+      books,
+      widthsBuf,
+      covernesses,
+      leftsBuf,
+      centres
+    );
 
     // Target coordinates for open book
     const openX = isMobile ? MOBILE_OPEN_POS_X : OPEN_POS_X;
@@ -374,19 +451,27 @@ function BookManager({
         hoverIdx === i &&
         i !== selectedIdx;
       const targetH = wantsHover ? 1 : 0;
-      const curH = hoverProgressRef.current[i];
-      const newH = curH + (targetH - curH) * 0.16;
+      const curH = hoverProgressRef.current[i] || 0;
+      const diffH = targetH - curH;
+      const newH = Math.abs(diffH) < 0.001 ? targetH : curH + diffH * hoverAlpha;
       hoverProgressRef.current[i] = newH;
       const hoverLift = newH * 0.18 * (1 - cov * 0.5);
       const hoverForward = newH * 0.12 * (1 - cov);
       y += hoverLift;
       z += hoverForward;
 
-      // ── APPLY TRANSFORMS & OPACITY (skip traverse when unchanged) ──
+      // ── APPLY TRANSFORMS & OPACITY (skip traverse when unchanged, but always flush exact 0/1 boundaries) ──
       const normalizedOpacity = bookOpacity >= 0.999 ? 1.0 : bookOpacity;
       const prevOpacity = lastOpacitiesRef.current[i];
-      if (prevOpacity === undefined || Math.abs(prevOpacity - normalizedOpacity) > 0.005) {
-        applyGroupOpacity(g, normalizedOpacity);
+      const hitOpaqueBoundary = normalizedOpacity === 1.0 && prevOpacity !== 1.0;
+      const hitHiddenBoundary = normalizedOpacity <= 0.01 && (prevOpacity === undefined || prevOpacity > 0.01);
+      if (
+        prevOpacity === undefined ||
+        hitOpaqueBoundary ||
+        hitHiddenBoundary ||
+        Math.abs(prevOpacity - normalizedOpacity) > 0.005
+      ) {
+        applyGroupOpacity(g, normalizedOpacity, mode !== 'entering');
         lastOpacitiesRef.current[i] = normalizedOpacity;
       }
       g.visible = normalizedOpacity > 0.02; // Skip raycasting once transparent
@@ -411,11 +496,19 @@ function BookManager({
     }
 
     const sliderMoving = Math.abs(targetRef.current - positionRef.current) > 0.0005;
+    let hoverAnimating = false;
+    for (let i = 0; i < N; i++) {
+      const value = hoverProgressRef.current[i];
+      if (value > 0.001 && value < 0.999) {
+        hoverAnimating = true;
+        break;
+      }
+    }
     const interactionAnimating =
       mode === 'entering' ||
       mode === 'opening' ||
       mode === 'closing' ||
-      (mode === 'browsing' && (sliderMoving || hoverProgressRef.current.some((value) => value > 0.001 && value < 0.999)));
+      (mode === 'browsing' && (sliderMoving || hoverAnimating));
     if (interactionAnimating) invalidate();
   });
 
@@ -428,7 +521,6 @@ export interface HardbackSceneProps {
   isDark: boolean;
   isMobile: boolean;
   isSettled?: boolean;
-  activeIndex?: number;
   selectedIndex?: number;
   requestRenderRef: React.MutableRefObject<() => void>;
   onSceneReady?: () => void;
@@ -445,12 +537,11 @@ export interface HardbackSceneProps {
   onBookOut: () => void;
 }
 
-export const HardbackScene: React.FC<HardbackSceneProps> = ({
+const HardbackSceneComponent: React.FC<HardbackSceneProps> = ({
   books = BOOKS,
   isDark,
   isMobile,
   isSettled = true,
-  activeIndex = 0,
   selectedIndex = -1,
   requestRenderRef,
   onSceneReady,
@@ -470,6 +561,28 @@ export const HardbackScene: React.FC<HardbackSceneProps> = ({
   const pivotRefs = useRef<(THREE.Group | null)[]>([]);
   const shelfGroupRef = useRef<THREE.Group>(null!);
   const [pageVisible, setPageVisible] = useState(true);
+  const [canvasCreated, setCanvasCreated] = useState(false);
+
+  const activeBooks = books && books.length > 0 ? books : BOOKS;
+
+  // Time-slice mounting of 3D book meshes (2 books per rAF) so frame-1 canvas & GPU uploads never spike the main thread
+  const [mountedBookCount, setMountedBookCount] = useState(() => Math.min(2, activeBooks.length));
+
+  useEffect(() => {
+    setMountedBookCount((prev) => Math.min(Math.max(prev, 2), activeBooks.length));
+    if (activeBooks.length <= 2) return;
+    let rafId = 0;
+    let current = 2;
+    const step = () => {
+      current = Math.min(activeBooks.length, current + 2);
+      setMountedBookCount(current);
+      if (current < activeBooks.length) {
+        rafId = requestAnimationFrame(step);
+      }
+    };
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [activeBooks.length]);
 
   useEffect(() => {
     const updateVisibility = () => setPageVisible(document.visibilityState === 'visible');
@@ -478,7 +591,26 @@ export const HardbackScene: React.FC<HardbackSceneProps> = ({
     return () => document.removeEventListener('visibilitychange', updateVisibility);
   }, []);
 
-  const activeBooks = books && books.length > 0 ? books : BOOKS;
+  // Stable per-book callback table so scrolling/hover never creates new handlers on <Book>
+  const bookHandlers = useMemo(
+    () =>
+      activeBooks.map((_, i) => ({
+        groupRef: (g: THREE.Group | null) => {
+          groupRefs.current[i] = g;
+        },
+        pivotRef: (p: THREE.Group | null) => {
+          pivotRefs.current[i] = p;
+        },
+        onClick: (e: ThreeEvent<MouseEvent>) => {
+          e.stopPropagation();
+          onBookClick(i);
+        },
+        onPointerOver: () => onBookHover(i),
+        onPointerOut: () => onBookOut(),
+      })),
+    [activeBooks, onBookClick, onBookHover, onBookOut]
+  );
+
   const dpr: [number, number] = !isMobile ? [1, 2] : [1.15, 1.5];
   const shadowMapSize = !isMobile ? 1024 : 512;
   const contactShadowResolutions = !isMobile ? [512, 256] : [256, 128];
@@ -488,13 +620,13 @@ export const HardbackScene: React.FC<HardbackSceneProps> = ({
       frameloop={pageVisible ? 'demand' : 'never'}
       onCreated={({ invalidate }) => {
         requestRenderRef.current = invalidate;
-        onSceneReady?.();
+        setCanvasCreated(true);
         invalidate();
       }}
-      shadows={!isMobile ? { type: THREE.VSMShadowMap } : false}
+      shadows={!isMobile ? VSM_SHADOWS_CONFIG : false}
       dpr={dpr}
-      camera={{ position: [0, 2.7, 11.95], fov: 36, near: 0.1, far: 80 }}
-      gl={{ antialias: !isMobile, alpha: true, stencil: false, powerPreference: 'high-performance' }}
+      camera={CAMERA_CONFIG}
+      gl={isMobile ? GL_CONFIG_MOBILE : GL_CONFIG_DESKTOP}
       style={{ width: '100%', height: '100%' }}
     >
       <CameraRig />
@@ -566,31 +698,31 @@ export const HardbackScene: React.FC<HardbackSceneProps> = ({
           onActiveIndexChange={onActiveIndexChange}
         />
 
-        {activeBooks.map((book, i) => (
-          <Book
-            key={book.id || `book-${i}`}
-            book={book}
-            loadInsidePages={i === selectedIndex || i === activeIndex}
-            groupRef={(g) => {
-              groupRefs.current[i] = g;
-            }}
-            pivotRef={(p) => {
-              pivotRefs.current[i] = p;
-            }}
-            initialPosition={[
-              ENTRY_FROM_X,
-              SHELF_Y + ENTRY_FROM_Y_OFFSET,
-              ENTRY_FROM_Z,
-            ]}
-            onClick={(e) => {
-              e.stopPropagation();
-              onBookClick(i);
-            }}
-            onPointerOver={() => onBookHover(i)}
-            onPointerOut={() => onBookOut()}
-          />
-        ))}
+        {activeBooks.slice(0, mountedBookCount).map((book, i) => {
+          const handlers = bookHandlers[i];
+          return (
+            <Book
+              key={book.id || `book-${i}`}
+              book={book}
+              loadInsidePages={i === selectedIndex}
+              isMobile={isMobile}
+              groupRef={handlers.groupRef}
+              pivotRef={handlers.pivotRef}
+              initialPosition={INITIAL_BOOK_POS}
+              onClick={handlers.onClick}
+              onPointerOver={handlers.onPointerOver}
+              onPointerOut={handlers.onPointerOut}
+            />
+          );
+        })}
+
+        <SceneWarmup
+          readyToWarm={canvasCreated && mountedBookCount >= activeBooks.length}
+          onReady={onSceneReady}
+        />
       </Suspense>
     </Canvas>
   );
 };
+
+export const HardbackScene = React.memo(HardbackSceneComponent);

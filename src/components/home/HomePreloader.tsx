@@ -98,9 +98,9 @@ export default function HomePreloader({ heroCards = [], shelfBooks, onComplete }
         .filter(Boolean);
 
       if (coverTargets.length > 0) {
-        void import('@/components/sections/hardback/hardback-textures')
+        void import('@/lib/hardback-image-cache')
           .then(({ preloadBookImage }) =>
-            Promise.allSettled(coverTargets.map(preloadBookImage))
+            Promise.allSettled(coverTargets.map((url) => preloadBookImage(url)))
           )
           .catch(() => {});
       }
