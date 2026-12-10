@@ -6,9 +6,6 @@ export const BOOK_IMAGE_CACHE = new Map<string, HTMLImageElement>();
 const IN_FLIGHT_IMAGE_PROMISES = new Map<string, Promise<HTMLImageElement>>();
 
 export function getShelfCoverTargetWidth(): number {
-  if (typeof window !== 'undefined' && window.innerWidth < 768) {
-    return 540;
-  }
   return 800;
 }
 

@@ -55,7 +55,8 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 const CAMERA_CONFIG = { position: [0, 2.7, 11.95] as [number, number, number], fov: 36, near: 0.1, far: 80 };
 const GL_CONFIG_DESKTOP = { antialias: true, alpha: true, stencil: false, powerPreference: 'high-performance' as const };
-const GL_CONFIG_MOBILE = { antialias: false, alpha: true, stencil: false, powerPreference: 'high-performance' as const };
+const GL_CONFIG_MOBILE = { antialias: true, alpha: true, stencil: false, powerPreference: 'high-performance' as const };
+const CANVAS_STYLE = { width: '100%', height: '100%', touchAction: 'none' } as const;
 const VSM_SHADOWS_CONFIG = { type: THREE.VSMShadowMap };
 const SEEN_OPACITY_MATS = new Set<THREE.Material>();
 
@@ -611,7 +612,7 @@ const HardbackSceneComponent: React.FC<HardbackSceneProps> = ({
     [activeBooks, onBookClick, onBookHover, onBookOut]
   );
 
-  const dpr: [number, number] = !isMobile ? [1, 2] : [1.15, 1.5];
+  const dpr: [number, number] = !isMobile ? [1, 2] : [1.25, 2];
   const shadowMapSize = !isMobile ? 1024 : 512;
   const contactShadowResolutions = !isMobile ? [512, 256] : [256, 128];
 
@@ -627,7 +628,7 @@ const HardbackSceneComponent: React.FC<HardbackSceneProps> = ({
       dpr={dpr}
       camera={CAMERA_CONFIG}
       gl={isMobile ? GL_CONFIG_MOBILE : GL_CONFIG_DESKTOP}
-      style={{ width: '100%', height: '100%' }}
+      style={CANVAS_STYLE}
     >
       <CameraRig />
 

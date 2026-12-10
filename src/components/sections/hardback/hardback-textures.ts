@@ -651,7 +651,7 @@ export function makeSpineTexture(
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   scheduleFontRedraw(tex, () => drawSpineCanvas(ctx, book, W, H), onAsyncUpdate);
   SPINE_TEX_CACHE.set(cacheKey, tex);
@@ -731,7 +731,7 @@ export function makeCoverTexture(
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
 
   // Asynchronous backup load in case not yet cached, plus font redraw for procedural covers
@@ -855,15 +855,15 @@ export function makeBackCoverTexture(book: BookData): THREE.CanvasTexture {
     return BACK_TEX_CACHE.get(cacheKey)!;
   }
 
-  const W = 360;
-  const H = 540;
+  const W = 540;
+  const H = 810;
   const LOGICAL_W = 720;
   const LOGICAL_H = 1080;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
-  ctx.scale(0.5, 0.5);
+  ctx.scale(0.75, 0.75);
   const fonts = getFontStacks(book);
 
   ctx.fillStyle = book.coverColor;
@@ -901,7 +901,7 @@ export function makeBackCoverTexture(book: BookData): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 2;
+  tex.anisotropy = 4;
   tex.needsUpdate = true;
   BACK_TEX_CACHE.set(cacheKey, tex);
   return tex;
@@ -942,10 +942,12 @@ export function makeInsidePageTexture(book: BookData): THREE.CanvasTexture {
   }
   const W = 640;
   const H = 960;
+  const SCALE = 1.5;
   const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = W * SCALE;
+  canvas.height = H * SCALE;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(SCALE, SCALE);
   const fonts = getFontStacks(book);
 
   ctx.fillStyle = '#f7efd9';
@@ -1010,7 +1012,7 @@ export function makeInsidePageTexture(book: BookData): THREE.CanvasTexture {
 
   const insidePageTex = new THREE.CanvasTexture(canvas);
   insidePageTex.colorSpace = THREE.SRGBColorSpace;
-  insidePageTex.anisotropy = 4;
+  insidePageTex.anisotropy = 8;
   insidePageTex.needsUpdate = true;
   INSIDE_PAGE_TEX_CACHE.set(cacheKey, insidePageTex);
   return insidePageTex;
@@ -1026,10 +1028,12 @@ export function makeInsideCoverTexture(book: BookData): THREE.CanvasTexture {
   }
   const W = 640;
   const H = 960;
+  const SCALE = 1.5;
   const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = W * SCALE;
+  canvas.height = H * SCALE;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(SCALE, SCALE);
   const fonts = getFontStacks(book);
 
   ctx.fillStyle = '#f3ead2';
@@ -1083,7 +1087,7 @@ export function makeInsideCoverTexture(book: BookData): THREE.CanvasTexture {
 
   const insideCoverTex = new THREE.CanvasTexture(canvas);
   insideCoverTex.colorSpace = THREE.SRGBColorSpace;
-  insideCoverTex.anisotropy = 4;
+  insideCoverTex.anisotropy = 8;
   insideCoverTex.needsUpdate = true;
   INSIDE_COVER_TEX_CACHE.set(cacheKey, insideCoverTex);
   return insideCoverTex;

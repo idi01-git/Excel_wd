@@ -151,6 +151,7 @@ export default function Hardback({
   const velocityRef = useRef<number>(0);
   const enterProgressRef = useRef<number>(0);
   const openProgressRef = useRef<number>(0);
+  const lastDragEndRef = useRef<number>(0);
 
   const [showPanel, setShowPanel] = useState<boolean>(false);
   const [sceneReady, setSceneReady] = useState<boolean>(false);
@@ -349,6 +350,7 @@ export default function Hardback({
   // ── Book Click Handler ───────────────────────────────────────────────────
   const handleBookClick = useCallback(
     (index: number) => {
+      if (performance.now() - lastDragEndRef.current < 140) return;
       const m = modeRef.current;
       if (m === 'browsing') openBook(index);
       else if (m === 'open') closeBook();
@@ -510,6 +512,7 @@ export default function Hardback({
       const moved = dragState.moved;
       dragState.active = false;
       if (moved) {
+        lastDragEndRef.current = performance.now();
         try {
           section.releasePointerCapture(e.pointerId);
         } catch {}
@@ -611,7 +614,7 @@ export default function Hardback({
     <section
       ref={sectionRef}
       aria-label="Hardback 3D Interactive Bookshelf Section"
-      className="relative isolate w-full h-screen overflow-hidden select-none bg-[#f5efe2] text-[#1a1310] dark:bg-[#1a130a] dark:text-[#f3ecd8]"
+      className="relative isolate w-full h-screen overflow-hidden select-none touch-none bg-[#f5efe2] text-[#1a1310] dark:bg-[#1a130a] dark:text-[#f3ecd8]"
       style={{
         cursor: 'default',
       }}
