@@ -1195,3 +1195,162 @@ export async function sendEventReminderEmail({
     console.error('Failed to send reminder email to', to, error);
   }
 }
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export type RoleEmailInput = {
+  to: string;
+  recipientName: string;
+  username?: string | null;
+  roleLabel: string;
+  previousRoleLabel?: string | null;
+  verificationAction?: 'VERIFIED' | 'REJECTED' | 'UPDATED';
+  memberTitle?: string | null;
+  missingFields?: string[];
+  rejectionReason?: string | null;
+};
+
+export async function sendRoleUpdatedEmail({
+  to,
+  recipientName,
+  username,
+  roleLabel,
+  previousRoleLabel,
+  verificationAction = 'UPDATED',
+  memberTitle,
+  missingFields = [],
+  rejectionReason,
+}: RoleEmailInput) {
+  const smtpUser = process.env.SMTP_USER;
+  const smtpPass = process.env.SMTP_PASS;
+  if (!smtpUser || !smtpPass) {
+    console.warn(`[DEV MODE] Role update email skipped (no SMTP) for ${to} -> ${roleLabel}`);
+    return { success: true, data: null };
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      service: 'gmail',
+      auth: { user: smtpUser, pass: smtpPass.replace(/\s+/g, '') },
+    });
+
+    const safeName = escapeHtml(recipientName || 'Member');
+    const safeRole = escapeHtml(roleLabel);
+    const safePrev = previousRoleLabel ? escapeHtml(previousRoleLabel) : null;
+    const safeTitle = memberTitle ? escapeHtml(memberTitle) : null;
+    const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.excelsioriet.in';
+    const profileUrl = username ? `${baseUrl}/profile/${encodeURIComponent(username)}` : `${baseUrl}/profile`;
+
+    const isRejected = verificationAction === 'REJECTED';
+    const isVerified = verificationAction === 'VERIFIED';
+
+    const subject = isRejected
+      ? 'Excelsior Profile Verification Update'
+      : isVerified
+        ? `Welcome Aboard — Your Excelsior Profile is Verified (${roleLabel})`
+        : `Your Excelsior Account Role Has Been Updated (${roleLabel})`;
+
+    const heading = isRejected
+      ? 'Verification Update'
+      : isVerified
+        ? 'Account Verified'
+        : 'Role Updated';
+
+    const messageHtml = isRejected
+      ? `Your verification request could not be matched with society records at this time. Your account has been set to <strong style="color:#001f3f;">${safeRole}</strong>.${rejectionReason ? `<br><br><em>Note:</em> ${escapeHtml(rejectionReason)}` : ''}`
+      : isVerified
+        ? `Your Excelsior profile has been verified as <strong style="color:#001f3f;">${safeRole}</strong>.${safeTitle ? ` Assigned designation: <strong style="color:#001f3f;">${safeTitle}</strong>.` : ''}`
+        : `An Excelsior Coordinator/Tech Lead has updated your account role${safePrev && safePrev !== safeRole ? ` from <strong>${safePrev}</strong>` : ''} to <strong style="color:#001f3f;">${safeRole}</strong>.${safeTitle ? `<br>Directory designation: <strong style="color:#001f3f;">${safeTitle}</strong>.` : ''}`;
+
+    const missingNoticeHtml = !isRejected && missingFields.length > 0
+      ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="background:#fdf8ea;border:1px solid #e6d7ad;margin-bottom:20px;">
+          <tr>
+            <td style="padding:14px 18px;font-family:Georgia,'Times New Roman',serif;font-size:13px;line-height:1.6;color:#5a4615;text-align:center;">
+              <strong>Pending Profile Details:</strong> ${missingFields.map(escapeHtml).join(', ')}.<br>
+              You or a Coordinator/Tech Lead can update these details anytime from your profile.
+            </td>
+          </tr>
+        </table>`
+      : '';
+
+    await transporter.sendMail({
+      from: `"Excelsior-Literary Club of IET Lucknow" <${smtpUser}>`,
+      to,
+      subject,
+      attachments: getEmailAttachments(),
+      html: `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Great+Vibes&family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&display=swap');
+  body,table,td,p,div{margin:0;padding:0;border:0;}
+  body{background:#ffffff;font-family:Georgia,'Times New Roman',serif;}
+  img{border:0;display:block;}
+  .calli{font-family:'Great Vibes','Brush Script MT','Lucida Handwriting',cursive;font-size:48px;line-height:1.25;color:#001f3f;text-align:center;}
+  .body-text{font-family:'Cormorant Garamond',Georgia,'Times New Roman',serif;font-size:16px;line-height:1.85;color:#3a3a3a;text-align:center;}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#ffffff;">
+<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="background:#ffffff;">
+  <tr>
+    <td align="center" style="padding:30px 10px 0;">
+      <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="600" style="max-width:600px;background:#fffdf7;border:1px solid #e2d9c8;border-top:5px solid #001f3f;">
+        <tr>
+          <td style="padding:42px 44px;">
+            <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">
+              <tr>
+                <td align="center" style="padding-bottom:14px;">
+                  <img src="cid:clubLogo" alt="Excelsior" width="80" height="80" style="width:80px;height:80px;object-fit:contain;border-radius:4px;margin:0 auto;">
+                </td>
+              </tr>
+              <tr>
+                <td align="center">
+                  <div style="font-family:'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif;font-size:21px;font-weight:700;letter-spacing:7px;color:#001f3f;text-transform:uppercase;margin-bottom:6px;">EXCELSIOR</div>
+                  <div style="font-family:Georgia,'Times New Roman',serif;font-size:10px;letter-spacing:3px;color:#d4af37;font-style:italic;margin-bottom:22px;">The Literary Club of IET Lucknow</div>
+                </td>
+              </tr>
+            </table>
+            <div class="calli" style="margin-bottom:18px;">${heading}</div>
+            <p class="body-text" style="margin-bottom:22px;">
+              Dear <strong style="color:#001f3f;">${safeName}</strong>,<br>
+              ${messageHtml}
+            </p>
+            ${missingNoticeHtml}
+            <div style="text-align:center;margin:24px 0;">
+              <a href="${profileUrl}" style="display:inline-block;background:#001f3f;color:#d4af37;border:1px solid #d4af37;padding:11px 26px;font-family:'Palatino Linotype',Palatino,serif;font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;text-decoration:none;border-radius:2px;">
+                View Your Profile &rarr;
+              </a>
+            </div>
+            <p style="font-family:'Palatino Linotype','Book Antiqua',Palatino,Georgia,serif;font-size:14px;font-weight:700;color:#001f3f;letter-spacing:3px;margin:24px 0 4px 0;text-align:center;">TEAM EXCELSIOR</p>
+            <p style="font-family:Georgia,'Times New Roman',serif;font-size:10px;font-style:italic;color:#b0a080;letter-spacing:1px;margin:0;text-align:center;">IET Lucknow</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="background:#001f3f;padding:14px 30px;text-align:center;">
+            <p style="font-family:Arial,Helvetica,sans-serif;font-size:9px;letter-spacing:2px;color:rgba(212,175,55,0.65);text-transform:uppercase;margin:0;">
+              &copy; 2026 EXCELSIOR &nbsp;&bull;&nbsp; IET LUCKNOW
+            </p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>`,
+    });
+    return { success: true };
+  } catch (error) {
+    console.error('Failed to send role update email to', to, error);
+    return { success: false };
+  }
+}

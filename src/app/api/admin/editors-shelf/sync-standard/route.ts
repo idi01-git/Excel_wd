@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { requirePermission } from '@/lib/api-auth';
 import { ensureSeededShelf } from '@/lib/editors-shelf-helper';
+import { revalidatePublicContent } from '@/lib/public-cache';
 
 export async function POST() {
   try {
@@ -9,6 +10,7 @@ export async function POST() {
     if (error) return error;
 
     await ensureSeededShelf(true);
+    revalidatePublicContent('shelf');
 
     return NextResponse.json({
       success: true,

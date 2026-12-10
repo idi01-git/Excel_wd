@@ -9,6 +9,7 @@ import { deleteImageByUrl } from '@/lib/cloudinary';
 const STAFF_ROLES = [
   Role.COORDINATOR,
   Role.TECH_LEAD,
+  Role.CONTENT_LEAD,
   Role.PR_HEAD,
   Role.OPERATIONS_HEAD,
   Role.TREASURER,
@@ -16,7 +17,7 @@ const STAFF_ROLES = [
 
 async function updateMember(req: Request, id: string, actorId: string) {
   const body = await req.json();
-  const { memberSection, memberTitle, branch, batch, directoryPhoto, showSocialLinks, displayOrder } = body;
+  const { memberSection, memberTitle, branch, batch, rollNumber, directoryPhoto, showSocialLinks, displayOrder } = body;
 
   if (memberSection !== undefined && memberSection !== null && !Object.values(MemberSection).includes(memberSection as MemberSection)) {
     return NextResponse.json({ error: 'Invalid member section' }, { status: 400 });
@@ -49,6 +50,7 @@ async function updateMember(req: Request, id: string, actorId: string) {
         memberTitle: title === undefined ? undefined : title || null,
         branch: branch === undefined ? undefined : String(branch).trim() || null,
         batch: batch === undefined ? undefined : String(batch).trim() || null,
+        rollNumber: rollNumber === undefined ? undefined : (rollNumber ? String(rollNumber).trim().toUpperCase() : null),
         directoryPhoto: nextPhoto,
         showSocialLinks: showSocialLinks === undefined ? undefined : Boolean(showSocialLinks),
       },

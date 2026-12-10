@@ -73,33 +73,85 @@ export function fitFontSize(
 }
 
 /**
- * Render fine woven cloth linen weave texture onto canvas
+ * Cached woven cloth pattern (replaces hundreds of per-frame fillRect calls)
  */
+const CLOTH_PATTERN_CACHE = new Map<string, CanvasPattern | null>();
+
 function drawClothWeave(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   intensity = 0.07
 ) {
+  const key = intensity.toFixed(3);
+  let pattern = CLOTH_PATTERN_CACHE.get(key);
+
+  if (pattern === undefined && typeof document !== 'undefined') {
+    const tile = document.createElement('canvas');
+    tile.width = 16;
+    tile.height = 16;
+    const tCtx = tile.getContext('2d');
+    if (tCtx) {
+      tCtx.fillStyle = `rgba(255, 255, 255, ${intensity * 0.7})`;
+      for (let y = 0; y < 16; y += 4) {
+        tCtx.fillRect(0, y, 16, 1.2);
+      }
+      tCtx.fillStyle = `rgba(0, 0, 0, ${intensity * 0.9})`;
+      for (let x = 0; x < 16; x += 4) {
+        tCtx.fillRect(x, 0, 1.2, 16);
+      }
+      tCtx.fillStyle = `rgba(255, 255, 255, ${intensity * 0.45})`;
+      tCtx.fillRect(2, 2, 1, 1);
+      tCtx.fillRect(10, 6, 1, 1);
+      tCtx.fillRect(6, 14, 1, 1);
+      tCtx.fillRect(14, 10, 1, 1);
+      pattern = ctx.createPattern(tile, 'repeat');
+    } else {
+      pattern = null;
+    }
+    CLOTH_PATTERN_CACHE.set(key, pattern);
+  }
+
+  if (pattern) {
+    ctx.save();
+    ctx.fillStyle = pattern;
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+  }
+}
+
+let AMBIENT_SHADOW_TEX_DARK: THREE.CanvasTexture | null = null;
+let AMBIENT_SHADOW_TEX_LIGHT: THREE.CanvasTexture | null = null;
+
+/**
+ * Lightweight radial floor shadow halo texture (avoids expensive extra ContactShadows passes)
+ */
+export function makeShelfAmbientShadowTexture(isDark: boolean): THREE.CanvasTexture {
+  if (isDark && AMBIENT_SHADOW_TEX_DARK) return AMBIENT_SHADOW_TEX_DARK;
+  if (!isDark && AMBIENT_SHADOW_TEX_LIGHT) return AMBIENT_SHADOW_TEX_LIGHT;
+
+  const W = 512;
+  const H = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
   ctx.save();
-  // Micro horizontal threads
-  ctx.fillStyle = `rgba(255, 255, 255, ${intensity * 0.7})`;
-  for (let y = 0; y < height; y += 4) {
-    ctx.fillRect(0, y, width, 1.2);
-  }
-  // Micro vertical threads
-  ctx.fillStyle = `rgba(0, 0, 0, ${intensity * 0.9})`;
-  for (let x = 0; x < width; x += 4) {
-    ctx.fillRect(x, 0, 1.2, height);
-  }
-  // Organic cloth grain speckles
-  ctx.fillStyle = `rgba(255, 255, 255, ${intensity * 0.5})`;
-  for (let i = 0; i < 400; i++) {
-    const rx = (Math.sin(i * 997) * 0.5 + 0.5) * width;
-    const ry = (Math.cos(i * 353) * 0.5 + 0.5) * height;
-    ctx.fillRect(rx, ry, 1, 1);
-  }
+  ctx.translate(W / 2, H / 2);
+  ctx.scale(1, 0.48);
+  const grad = ctx.createRadialGradient(0, 0, 20, 0, 0, W * 0.48);
+  grad.addColorStop(0, isDark ? 'rgba(0, 0, 0, 0.42)' : 'rgba(26, 10, 4, 0.28)');
+  grad.addColorStop(0.55, isDark ? 'rgba(0, 0, 0, 0.16)' : 'rgba(42, 22, 10, 0.10)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(-W / 2, -H, W, H * 2);
   ctx.restore();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  if (isDark) AMBIENT_SHADOW_TEX_DARK = tex;
+  else AMBIENT_SHADOW_TEX_LIGHT = tex;
+  return tex;
 }
 
 /**
@@ -387,6 +439,15 @@ export const BOOK_IMAGE_CACHE = new Map<string, HTMLImageElement>();
 const COVER_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
 const SPINE_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
 const BACK_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
+const INSIDE_PAGE_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
+const INSIDE_COVER_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
+
+export function clearTextTextureCaches() {
+  SPINE_TEX_CACHE.clear();
+  COVER_TEX_CACHE.clear();
+  INSIDE_PAGE_TEX_CACHE.clear();
+  INSIDE_COVER_TEX_CACHE.clear();
+}
 
 /**
  * Preload an individual book image into in-memory cache
@@ -804,6 +865,10 @@ export function makeImageCoverTexture(book: BookData): THREE.Texture {
  * Inside Page Texture (640 x 960) — Excerpt Page (Right Page in 3D open spread)
  */
 export function makeInsidePageTexture(book: BookData): THREE.CanvasTexture {
+  const cacheKey = `${book.id}-${book.excerpt || ''}-${book.rightPageOrnament || ''}`;
+  if (INSIDE_PAGE_TEX_CACHE.has(cacheKey)) {
+    return INSIDE_PAGE_TEX_CACHE.get(cacheKey)!;
+  }
   const W = 640;
   const H = 960;
   const canvas = document.createElement('canvas');
@@ -872,17 +937,22 @@ export function makeInsidePageTexture(book: BookData): THREE.CanvasTexture {
   ctx.fillText('· 1 ·', W / 2, H - 56);
   ctx.globalAlpha = 1;
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
+  const insidePageTex = new THREE.CanvasTexture(canvas);
+  insidePageTex.colorSpace = THREE.SRGBColorSpace;
+  insidePageTex.anisotropy = 4;
+  insidePageTex.needsUpdate = true;
+  INSIDE_PAGE_TEX_CACHE.set(cacheKey, insidePageTex);
+  return insidePageTex;
 }
 
 /**
  * Inside Cover (frontispiece) Texture (640 x 960) — Left Page in 3D open spread
  */
 export function makeInsideCoverTexture(book: BookData): THREE.CanvasTexture {
+  const cacheKey = `${book.id}-${book.title}-${book.leftPageHeader || ''}`;
+  if (INSIDE_COVER_TEX_CACHE.has(cacheKey)) {
+    return INSIDE_COVER_TEX_CACHE.get(cacheKey)!;
+  }
   const W = 640;
   const H = 960;
   const canvas = document.createElement('canvas');
@@ -940,9 +1010,10 @@ export function makeInsideCoverTexture(book: BookData): THREE.CanvasTexture {
   ctx.fillText(book.author, W / 2, H / 2 + 64);
   ctx.globalAlpha = 1;
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
+  const insideCoverTex = new THREE.CanvasTexture(canvas);
+  insideCoverTex.colorSpace = THREE.SRGBColorSpace;
+  insideCoverTex.anisotropy = 4;
+  insideCoverTex.needsUpdate = true;
+  INSIDE_COVER_TEX_CACHE.set(cacheKey, insideCoverTex);
+  return insideCoverTex;
 }

@@ -93,6 +93,7 @@ function layoutShelf(position: number, books: BookData[] = BOOKS) {
  */
 function applyGroupOpacity(group: THREE.Group, opacity: number) {
   const isHidden = opacity <= 0.01;
+  const isFading = opacity < 0.999;
   group.visible = !isHidden;
   group.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
@@ -102,8 +103,13 @@ function applyGroupOpacity(group: THREE.Group, opacity: number) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
           if (m && 'opacity' in m) {
-            (m as any).opacity = opacity;
-            (m as any).transparent = true;
+            const mat = m as THREE.Material & { opacity: number; transparent: boolean; depthWrite: boolean };
+            mat.opacity = opacity;
+            if (mat.transparent !== isFading) {
+              mat.transparent = isFading;
+              mat.needsUpdate = true;
+            }
+            mat.depthWrite = !isFading;
           }
         }
       }
@@ -135,14 +141,17 @@ function StudioLights({
   return (
     <>
       <ambientLight
-        intensity={isDark ? 0.42 : 0.78}
+        intensity={isDark ? 0.48 : 0.78}
         color={isDark ? '#ffead0' : '#fff5e8'}
       />
 
+      {/* Primary Shadow-Casting Key Light:
+          Day mode -> front/right window-matched key;
+          Night mode -> behind & slightly left (warm wall cove / desk lamp), casting soft forward shadows */}
       <directionalLight
-        position={[5, 7, 6]}
-        intensity={isDark ? 1.45 : 1.1}
-        color={isDark ? '#ffd9a8' : '#fff2d8'}
+        position={isDark ? [-3.5, 6.2, -5.0] : [5, 7, 6]}
+        intensity={isDark ? 0.95 : 1.1}
+        color={isDark ? '#ffcf96' : '#fff2d8'}
         castShadow={enableShadows}
         shadow-mapSize-width={shadowMapSize}
         shadow-mapSize-height={shadowMapSize}
@@ -154,13 +163,22 @@ function StudioLights({
         shadow-camera-far={30}
         shadow-bias={-0.0004}
         shadow-normalBias={0.02}
-        shadow-radius={14}
-        shadow-blurSamples={25}
+        shadow-radius={isDark ? 16 : 12}
+        shadow-blurSamples={isDark ? 14 : 10}
       />
 
+      {/* Warm front fill in night mode so book covers/spines facing the camera stay crisp & readable */}
+      {isDark && (
+        <directionalLight
+          position={[-4.5, 4.5, 5.5]}
+          intensity={0.95}
+          color="#ffd9a8"
+        />
+      )}
+
       <directionalLight
-        position={[-6, 4, 3]}
-        intensity={isDark ? 0.4 : 0.55}
+        position={isDark ? [6, 4, 3] : [-6, 4, 3]}
+        intensity={isDark ? 0.35 : 0.55}
         color="#b8d0e8"
       />
       <pointLight
@@ -211,6 +229,8 @@ interface BookManagerProps {
   shelfGroupRef: React.MutableRefObject<THREE.Group | null>;
   isMobile: boolean;
   requestRenderRef: React.MutableRefObject<() => void>;
+  onSceneReady?: () => void;
+  onActiveIndexChange?: (idx: number) => void;
 }
 
 function BookManager({
@@ -227,9 +247,13 @@ function BookManager({
   shelfGroupRef,
   isMobile,
   requestRenderRef,
+  onSceneReady,
+  onActiveIndexChange,
 }: BookManagerProps) {
   const N = books.length;
   const hoverProgressRef = useRef<number[]>(new Array(N).fill(0));
+  const lastOpacitiesRef = useRef<number[]>([]);
+  const lastCenterIdxRef = useRef<number>(-1);
   const invalidate = useThree((state) => state.invalidate);
 
   useEffect(() => {
@@ -262,6 +286,13 @@ function BookManager({
     }
 
     const currentPos = positionRef.current;
+    const maxIndex = Math.max(0, N - 1);
+    const snappedCenter = Math.max(0, Math.min(maxIndex, Math.round(currentPos)));
+    if (snappedCenter !== lastCenterIdxRef.current) {
+      lastCenterIdxRef.current = snappedCenter;
+      onActiveIndexChange?.(snappedCenter);
+    }
+
     const { centres, covernesses, anchor } = layoutShelf(currentPos, books);
 
     // Target coordinates for open book
@@ -303,12 +334,14 @@ function BookManager({
         );
 
         const easedPos = easeInOutSine(localT);
-        x = lerp(ENTRY_FROM_X, shelfX, easedPos);
+        // Preserve each book's relative shelf spacing so books never stack or merge while gliding in
+        x = shelfX + ENTRY_FROM_X * (1 - easedPos);
         y = lerp(SHELF_Y + ENTRY_FROM_Y_OFFSET, shelfY, easedPos);
         z = lerp(ENTRY_FROM_Z, shelfZ, easedPos);
 
-        const rotEased = localT * localT; // easeInQuad (late-biased swing)
-        rotY = lerp(0, shelfRotY, rotEased);
+        // Enter mostly spine-aligned to prevent cover-to-neighbor clipping during travel
+        rotY = lerp(shelfRotY * 0.82, shelfRotY, easedPos);
+        bookOpacity = smoothstep(localT, 0.0, 0.14);
       }
 
       // ── OPEN / CLOSE ANIMATION ──────────────────────────
@@ -349,13 +382,14 @@ function BookManager({
       y += hoverLift;
       z += hoverForward;
 
-      // ── APPLY TRANSFORMS & OPACITY ──────────────────────
-      if (bookOpacity < 0.999) {
-        applyGroupOpacity(g, bookOpacity);
-      } else {
-        applyGroupOpacity(g, 1.0);
+      // ── APPLY TRANSFORMS & OPACITY (skip traverse when unchanged) ──
+      const normalizedOpacity = bookOpacity >= 0.999 ? 1.0 : bookOpacity;
+      const prevOpacity = lastOpacitiesRef.current[i];
+      if (prevOpacity === undefined || Math.abs(prevOpacity - normalizedOpacity) > 0.005) {
+        applyGroupOpacity(g, normalizedOpacity);
+        lastOpacitiesRef.current[i] = normalizedOpacity;
       }
-      g.visible = bookOpacity > 0.02; // Skip raycasting once transparent
+      g.visible = normalizedOpacity > 0.02; // Skip raycasting once transparent
       g.position.set(x, y, z);
       g.rotation.set(rotX, rotY, 0);
 
@@ -393,7 +427,12 @@ export interface HardbackSceneProps {
   books?: BookData[];
   isDark: boolean;
   isMobile: boolean;
+  isSettled?: boolean;
+  activeIndex?: number;
+  selectedIndex?: number;
   requestRenderRef: React.MutableRefObject<() => void>;
+  onSceneReady?: () => void;
+  onActiveIndexChange?: (idx: number) => void;
   positionRef: React.MutableRefObject<number>;
   targetRef: React.MutableRefObject<number>;
   modeRef: React.MutableRefObject<string>;
@@ -410,7 +449,12 @@ export const HardbackScene: React.FC<HardbackSceneProps> = ({
   books = BOOKS,
   isDark,
   isMobile,
+  isSettled = true,
+  activeIndex = 0,
+  selectedIndex = -1,
   requestRenderRef,
+  onSceneReady,
+  onActiveIndexChange,
   positionRef,
   targetRef,
   modeRef,
@@ -426,7 +470,6 @@ export const HardbackScene: React.FC<HardbackSceneProps> = ({
   const pivotRefs = useRef<(THREE.Group | null)[]>([]);
   const shelfGroupRef = useRef<THREE.Group>(null!);
   const [pageVisible, setPageVisible] = useState(true);
-  const [mobileQuality, setMobileQuality] = useState<'balanced' | 'low'>('balanced');
 
   useEffect(() => {
     const updateVisibility = () => setPageVisible(document.visibilityState === 'visible');
@@ -435,30 +478,17 @@ export const HardbackScene: React.FC<HardbackSceneProps> = ({
     return () => document.removeEventListener('visibilitychange', updateVisibility);
   }, []);
 
-  useEffect(() => {
-    if (!isMobile) {
-      setMobileQuality('balanced');
-      return;
-    }
-
-    const device = navigator as Navigator & { deviceMemory?: number };
-    const lowCapacity =
-      (typeof device.deviceMemory === 'number' && device.deviceMemory <= 4) ||
-      navigator.hardwareConcurrency <= 4;
-    setMobileQuality(lowCapacity ? 'low' : 'balanced');
-  }, [isMobile]);
-
   const activeBooks = books && books.length > 0 ? books : BOOKS;
-  const mobileLowQuality = isMobile && mobileQuality === 'low';
-  const dpr: [number, number] = !isMobile ? [1, 2] : [1.25, 1.5];
-  const shadowMapSize = !isMobile ? 2048 : mobileLowQuality ? 512 : 1024;
-  const contactShadowResolutions = !isMobile ? [1024, 1024, 512, 256] : [256, 192, 128, 64];
+  const dpr: [number, number] = !isMobile ? [1, 2] : [1.15, 1.5];
+  const shadowMapSize = !isMobile ? 1024 : 512;
+  const contactShadowResolutions = !isMobile ? [512, 256] : [256, 128];
 
   return (
     <Canvas
       frameloop={pageVisible ? 'demand' : 'never'}
       onCreated={({ invalidate }) => {
         requestRenderRef.current = invalidate;
+        onSceneReady?.();
         invalidate();
       }}
       shadows={!isMobile ? { type: THREE.VSMShadowMap } : false}
@@ -477,62 +507,43 @@ export const HardbackScene: React.FC<HardbackSceneProps> = ({
           enableEnvironment={!isMobile}
         />
 
-        {/* 4-Layer Contact Shadows + Directional Receiver Plane inside Shelf Group */}
+        {/* Soft Under-Book Contact Shadows + Desk-Bounded Directional Cast Shadows */}
         <group ref={shelfGroupRef}>
-          {/* L1 — Pinpoint AO directly under each book */}
+          {/* L1 — Pinpoint under-book grounding (renders only beneath actual books) */}
           <ContactShadows
+            key={`l1-${isDark ? 'night' : 'day'}-${isMobile ? (isSettled ? 'settled' : 'entering') : 'desktop'}`}
             frames={isMobile ? 1 : Infinity}
-            position={[0, SHELF_Y + 0.004, 0]}
-            opacity={isDark ? 0.85 : 0.55}
+            position={[0, SHELF_Y - 0.002, 0]}
+            opacity={isDark ? 0.55 : 0.55}
             scale={9}
-            blur={0.9}
-            far={2.0}
+            blur={isDark ? 1.1 : 0.9}
+            far={isDark ? 1.5 : 2.0}
             color={isDark ? '#000000' : '#1a0a04'}
             resolution={contactShadowResolutions[0]}
           />
-          {/* L2 — Close penumbra */}
+          {/* L2 — Close soft penumbra (renders only beneath actual books) */}
           <ContactShadows
+            key={`l2-${isDark ? 'night' : 'day'}-${isMobile ? (isSettled ? 'settled' : 'entering') : 'desktop'}`}
             frames={isMobile ? 1 : Infinity}
-            position={[0, SHELF_Y + 0.003, 0]}
-            opacity={isDark ? 0.5 : 0.35}
+            position={[0, SHELF_Y - 0.004, 0]}
+            opacity={isDark ? 0.26 : 0.35}
             scale={18}
-            blur={2.5}
-            far={3.5}
+            blur={isDark ? 2.8 : 2.5}
+            far={isDark ? 2.8 : 3.5}
             color={isDark ? '#000000' : '#1a0a04'}
             resolution={contactShadowResolutions[1]}
           />
-          {/* L3 — Wide soft halo */}
-          <ContactShadows
-            frames={isMobile ? 1 : Infinity}
-            position={[0, SHELF_Y + 0.002, 0]}
-            opacity={isDark ? 0.28 : 0.2}
-            scale={32}
-            blur={5.5}
-            far={5.0}
-            color={isDark ? '#000000' : '#2a160a'}
-            resolution={contactShadowResolutions[2]}
-          />
-          {/* L4 — Outer drop-off, fades to transparent */}
-          <ContactShadows
-            frames={isMobile ? 1 : Infinity}
-            position={[0, SHELF_Y + 0.001, 0]}
-            opacity={isDark ? 0.14 : 0.1}
-            scale={50}
-            blur={9}
-            far={6.5}
-            color={isDark ? '#000000' : '#2a160a'}
-            resolution={contactShadowResolutions[3]}
-          />
-          {/* Directional Cast Shadow Receiver Plane */}
+          {/* Directional Cast Shadow Receiver Plane (bounded to wooden desk top so shadows never spill off front edge) */}
           <mesh
-            position={[0, SHELF_Y + 0.0005, 0]}
+            position={[0, SHELF_Y - 0.005, -1.2]}
             rotation={[-Math.PI / 2, 0, 0]}
             receiveShadow
           >
-            <planeGeometry args={[60, 30]} />
+            <planeGeometry args={[44, 7]} />
             <shadowMaterial
               transparent
-              opacity={isDark ? 0.4 : 0.24}
+              depthWrite={false}
+              opacity={isDark ? 0.18 : 0.24}
               color="#000000"
             />
           </mesh>
@@ -552,12 +563,14 @@ export const HardbackScene: React.FC<HardbackSceneProps> = ({
           shelfGroupRef={shelfGroupRef}
           isMobile={isMobile}
           requestRenderRef={requestRenderRef}
+          onActiveIndexChange={onActiveIndexChange}
         />
 
         {activeBooks.map((book, i) => (
           <Book
             key={book.id || `book-${i}`}
             book={book}
+            loadInsidePages={i === selectedIndex || i === activeIndex}
             groupRef={(g) => {
               groupRefs.current[i] = g;
             }}

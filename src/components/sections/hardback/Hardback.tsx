@@ -13,7 +13,6 @@ import { ArrowUpRight, X } from 'lucide-react';
 import {
   BOOKS,
   BookData,
-  INITIAL_INDEX,
   OPEN_DURATION,
   CLOSE_DURATION,
   WHEEL_PX_PER_SLIDE,
@@ -28,7 +27,7 @@ const HardbackScene = dynamic(
   () => import('./HardbackScene').then((mod) => mod.HardbackScene),
   {
     ssr: false,
-    loading: () => <div className="absolute inset-0 z-10 animate-pulse bg-neutral-900/10 pointer-events-none" />,
+    loading: () => null,
   }
 );
 
@@ -148,8 +147,13 @@ export default function Hardback({
   const openProgressRef = useRef<number>(0);
 
   const [showPanel, setShowPanel] = useState<boolean>(false);
+  const [sceneReady, setSceneReady] = useState<boolean>(false);
   const panelRevealTweenRef = useRef<gsap.core.Tween | null>(null);
   const requestSceneRenderRef = useRef<() => void>(() => {});
+
+  const handleSceneReady = useCallback(() => {
+    setSceneReady(true);
+  }, []);
 
   // When books change, re-align initial center if not browsing yet
   useEffect(() => {
@@ -161,41 +165,53 @@ export default function Hardback({
     }
   }, [books.length, mode]);
 
-  // ── Entrance Animation ───────────────────────────────────────────────────
+  // ── Entrance Animation (starts once 3D Canvas mounts so late arrival glides smoothly) ──
   useEffect(() => {
+    if (!sceneReady) return;
     enterProgressRef.current = 0;
     const tween = gsap.to(enterProgressRef, {
       current: 1,
       duration: 2.0, // ENTRANCE_DURATION
       ease: 'none',
+      onUpdate: () => {
+        requestSceneRenderRef.current();
+      },
       onComplete: () => {
         setMode('browsing');
         modeRef.current = 'browsing';
+        requestSceneRenderRef.current();
       },
     });
 
     return () => {
       tween.kill();
     };
-  }, []);
+  }, [sceneReady]);
 
-  // ── Active Book Derivation ────────────────────────────────────────────────────
+  // Preload remaining shelf covers & textures silently in background (dynamic import keeps three out of initial shell)
   useEffect(() => {
-    let last = Math.floor(books.length / 2);
-    const numBooks = books.length || 1;
-    const maxIndex = Math.max(0, numBooks - 1);
-    const syncActiveBook = () => {
-      const rounded = Math.round(positionRef.current);
-      const idx = Math.max(0, Math.min(maxIndex, rounded));
-      if (idx !== last) {
-        last = idx;
-        setActiveIndex(idx);
+    if (!books || books.length === 0) return;
+    let cancelled = false;
+    const warm = async () => {
+      if (typeof document !== 'undefined' && 'fonts' in document) {
+        try {
+          await document.fonts.ready;
+        } catch {
+          // ignore
+        }
+      }
+      if (cancelled) return;
+      const { preloadBookAssets } = await import('./hardback-textures');
+      if (!cancelled) {
+        await preloadBookAssets(books);
+        requestSceneRenderRef.current();
       }
     };
-    syncActiveBook();
-    const interval = window.setInterval(syncActiveBook, 100);
-    return () => window.clearInterval(interval);
-  }, [books.length]);
+    warm();
+    return () => {
+      cancelled = true;
+    };
+  }, [books]);
   // ── Hero Title Cascade (700ms delayed GSAP 3D page flip) ─────────────────
   useEffect(() => {
     const letters = titleRef.current?.querySelectorAll('.title-letter');
@@ -418,31 +434,31 @@ export default function Hardback({
       if (content && content.children) {
         gsap.fromTo(
           content.children,
-          { autoAlpha: 0, x: -24, filter: 'blur(6px)' },
+          { autoAlpha: 0, x: -20 },
           {
             autoAlpha: 1,
             x: 0,
-            filter: 'blur(0px)',
-            duration: 0.75,
+            duration: 0.65,
             ease: 'power3.out',
-            stagger: { each: 0.05, from: 'start' },
+            stagger: { each: 0.045, from: 'start' },
+            force3D: true,
           }
         );
       }
     } else {
       gsap.killTweensOf(panel);
       gsap.killTweensOf(panel.children);
-      gsap.to(panel, { autoAlpha: 0, duration: 0.45, ease: 'power2.inOut' });
+      gsap.to(panel, { autoAlpha: 0, duration: 0.38, ease: 'power2.inOut' });
 
       const content = panel.querySelector('.buy-panel-content');
       if (content && content.children) {
         gsap.to(content.children, {
-          x: -16,
+          x: -14,
           autoAlpha: 0,
-          filter: 'blur(4px)',
-          duration: 0.4,
+          duration: 0.35,
           ease: 'power2.inOut',
-          stagger: { each: 0.02, from: 'end' },
+          stagger: { each: 0.015, from: 'end' },
+          force3D: true,
         });
       }
     }
@@ -602,29 +618,27 @@ export default function Hardback({
     };
   }, [closeBook, openBook, books.length]);
 
-  // ── Flip Title Helper ────────────────────────────────────────────────────
-  const renderFlipTitle = (
-    text: string,
-    opts: { italic: boolean; baseKey: string }
-  ) => {
+  // ── Flip Title Helper (memoized so slider updates never re-create spans) ─
+  const titleLetters = useMemo(() => {
+    const text = 'The Excelsior Shelf';
     return Array.from(text).map((char, i) => (
       <span
-        key={`${opts.baseKey}-${i}`}
+        key={`ti-shelf-${i}`}
         className="title-letter inline-block"
         style={{
           transformOrigin: '50% 100%',
           transformStyle: 'preserve-3d',
           backfaceVisibility: 'hidden',
           willChange: 'transform, opacity',
-          fontStyle: opts.italic ? 'italic' : 'normal',
-          fontWeight: opts.italic ? 400 : 500,
+          fontStyle: 'normal',
+          fontWeight: 500,
           whiteSpace: 'pre',
         }}
       >
         {char === ' ' ? '\u00A0' : char}
       </span>
     ));
-  };
+  }, []);
 
   const activeBook: BookData = useMemo(() => {
     const maxIdx = Math.max(0, books.length - 1);
@@ -656,9 +670,8 @@ export default function Hardback({
           backgroundPosition: 'center bottom',
           backgroundRepeat: 'no-repeat',
           opacity: isDark ? 1 : 0,
-          filter: mode === 'open' || mode === 'opening' ? 'blur(10px)' : 'blur(0px)',
           transform: mode === 'open' || mode === 'opening' ? 'scale(1.04)' : 'scale(1)',
-          transition: 'opacity 600ms ease, filter 700ms ease, transform 700ms ease',
+          transition: 'opacity 600ms ease, transform 700ms ease',
         }}
       />
 
@@ -671,9 +684,17 @@ export default function Hardback({
           backgroundPosition: 'center bottom',
           backgroundRepeat: 'no-repeat',
           opacity: isDark ? 0 : 1,
-          filter: mode === 'open' || mode === 'opening' ? 'blur(10px)' : 'blur(0px)',
           transform: mode === 'open' || mode === 'opening' ? 'scale(1.04)' : 'scale(1)',
-          transition: 'opacity 600ms ease, filter 700ms ease, transform 700ms ease',
+          transition: 'opacity 600ms ease, transform 700ms ease',
+        }}
+      />
+
+      {/* 2b. Soft Focus Backdrop Veil (opacity-only transition avoids animating CSS filter blur per frame) */}
+      <div
+        className="absolute inset-0 pointer-events-none backdrop-blur-md transition-opacity duration-500"
+        style={{
+          opacity: mode === 'open' || mode === 'opening' ? 1 : 0,
+          backgroundColor: isDark ? 'rgba(18, 12, 6, 0.22)' : 'rgba(245, 239, 226, 0.20)',
         }}
       />
 
@@ -692,7 +713,12 @@ export default function Hardback({
           books={books}
           isDark={isDark}
           isMobile={isMobile}
+          isSettled={mode !== 'entering'}
+          activeIndex={activeIndex}
+          selectedIndex={selectedIndex}
           requestRenderRef={requestSceneRenderRef}
+          onSceneReady={handleSceneReady}
+          onActiveIndexChange={setActiveIndex}
           positionRef={positionRef}
           targetRef={targetRef}
           modeRef={modeRef}
@@ -722,7 +748,7 @@ export default function Hardback({
             transformStyle: 'preserve-3d',
           }}
         >
-          {renderFlipTitle('The Excelsior Shelf', { italic: false, baseKey: 'ti-shelf' })}
+          {titleLetters}
         </div>
 
         <div

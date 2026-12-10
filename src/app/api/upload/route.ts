@@ -100,7 +100,7 @@ export async function POST(req: Request) {
     // Folder-specific dimension bounding
     let maxDim = 2400;
     if (folder === 'avatars' || folder === 'members-directory' || folder === 'alumni-photos') {
-      maxDim = 800;
+      maxDim = 1400;
     } else if (folder === 'library-covers' || folder === 'shelf-covers') {
       maxDim = 1400;
     } else if (folder === 'event-qr') {
@@ -116,7 +116,7 @@ export async function POST(req: Request) {
           transformation: isPdf
             ? undefined
             : [
-                { quality: 'auto' },
+                { quality: 'auto:best' },
                 { fetch_format: 'auto' },
                 { width: maxDim, height: maxDim, crop: 'limit' },
               ],

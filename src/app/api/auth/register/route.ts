@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import * as bcrypt from 'bcryptjs';
 import { Role, VerificationStatus, MemberSection } from '@prisma/client';
 import { registrationSchema } from '@/lib/registration';
+import { cleanNullableString, pickAlumniProfileBackfill } from '@/lib/alumni-sync';
 
 export async function POST(req: Request) {
   try {
@@ -127,10 +128,29 @@ export async function POST(req: Request) {
     });
 
     if (linkedProfileId) {
-      await db.alumniProfile.update({
+      const existingProfile = await db.alumniProfile.findUnique({
         where: { id: linkedProfileId },
-        data: { userId: user.id },
       });
+      if (existingProfile) {
+        const backfill = pickAlumniProfileBackfill(user, existingProfile);
+        const positionPieces = [
+          cleanNullableString(input.alumniDesignation),
+          cleanNullableString(input.alumniOrganization),
+        ].filter(Boolean);
+        const currentPos =
+          !cleanNullableString(existingProfile.currentPosition) && positionPieces.length > 0
+            ? positionPieces.join(' at ')
+            : undefined;
+
+        await db.alumniProfile.update({
+          where: { id: linkedProfileId },
+          data: {
+            userId: user.id,
+            ...backfill,
+            ...(currentPos ? { currentPosition: currentPos } : {}),
+          },
+        });
+      }
     }
 
     // Create Welcome Notification for new user

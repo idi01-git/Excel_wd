@@ -18,7 +18,7 @@ import {
   ArrowUpRight,
   Globe,
 } from 'lucide-react';
-import { getOptimizedAvatarUrl, getAlumniAvatarUrl } from '@/lib/image-optimization';
+import { DirectoryPortrait } from '@/components/ui/DirectoryPortrait';
 import { sortAlumni, parseBatchYear } from '@/lib/alumni-sort';
 
 // ─── Universal Social Media Icon Renderer ──────────────────────────────────
@@ -272,9 +272,11 @@ const getVolume = (batch: string) => {
 function AlumnusCard({
   alum,
   onSelect,
+  priority = false,
 }: {
   alum: Alumnus;
   onSelect: () => void;
+  priority?: boolean;
 }) {
   const hov = useMotionValue(0);
   const sh = useSpring(hov, { stiffness: 200, damping: 26 });
@@ -289,8 +291,6 @@ function AlumnusCard({
       '0 22px 45px -10px rgba(0,0,0,0.16)',
     ]
   );
-
-  const photoUrl = getAlumniAvatarUrl(alum.photo, alum.name, 400);
 
   return (
     <motion.div
@@ -314,17 +314,12 @@ function AlumnusCard({
     >
       {/* Portrait */}
       <div className="block w-full aspect-[4/4.3] relative overflow-hidden bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800/80">
-        <motion.img
-          style={{ scale: imgZoom }}
-          src={photoUrl}
+        <DirectoryPortrait
+          url={alum.photo}
           alt={alum.name}
-          onError={(e) => {
-            const fallback = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(alum.name || 'Alumnus')}`;
-            if (e.currentTarget.src !== fallback) {
-              e.currentTarget.src = fallback;
-            }
-          }}
-          className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-[filter] duration-500 will-change-transform origin-center"
+          fallbackName={alum.name}
+          imgZoom={imgZoom}
+          priority={priority}
         />
       </div>
 
@@ -714,11 +709,12 @@ export default function AlumniDirectoryPage() {
               }}
             >
               <AnimatePresence mode="popLayout">
-                {paginatedAlumni.map((alum) => (
+                {paginatedAlumni.map((alum, index) => (
                   <AlumnusCard
                     key={alum.id}
                     alum={alum}
                     onSelect={() => setActiveId(alum.id)}
+                    priority={index < 4}
                   />
                 ))}
               </AnimatePresence>

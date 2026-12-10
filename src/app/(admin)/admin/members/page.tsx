@@ -26,6 +26,7 @@ import {
   ArrowUp,
   ArrowDown,
   ListOrdered,
+  Mail,
 } from 'lucide-react';
 import { MemberSection, Role } from '@prisma/client';
 import { formatRole } from '@/lib/rbac';
@@ -33,6 +34,24 @@ import { ImageCropperModal } from '@/components/ui/ImageCropperModal';
 import { uploadImageBlob } from '@/lib/upload';
 import { validateUploadFile, ACCEPT_MAP } from '@/lib/file-validation';
 import { useLenis } from 'lenis/react';
+
+const ALL_MEMBER_ROLES: Role[] = [
+  Role.COORDINATOR,
+  Role.TECH_LEAD,
+  Role.CONTENT_LEAD,
+  Role.PR_HEAD,
+  Role.OPERATIONS_HEAD,
+  Role.TREASURER,
+  Role.MEMBER,
+  Role.ALUMNI,
+  Role.VISITOR,
+];
+
+const formatRoleOption = (role: Role) =>
+  role === Role.VISITOR ? 'Student / Visitor' : formatRole(role);
+
+const isStaleAlumnusTitle = (title?: string | null) =>
+  Boolean(title && /\bAlumnus\b/i.test(title));
 
 interface MemberUser {
   id: string;
@@ -64,10 +83,13 @@ export default function AdminMembersPage() {
 
   // Edit Modal State
   const [editingMember, setEditingMember] = useState<MemberUser | null>(null);
+  const [editRole, setEditRole] = useState<Role>(Role.MEMBER);
   const [editSection, setEditSection] = useState<MemberSection | ''>('');
   const [editTitle, setEditTitle] = useState('');
   const [editBranch, setEditBranch] = useState('');
   const [editBatch, setEditBatch] = useState('');
+  const [editRollNumber, setEditRollNumber] = useState('');
+  const [editSendEmail, setEditSendEmail] = useState(true);
   const [editDirectoryPhoto, setEditDirectoryPhoto] = useState<string | null>(null);
   const [editShowSocialLinks, setEditShowSocialLinks] = useState(true);
   const [editDisplayOrder, setEditDisplayOrder] = useState<number>(0);
@@ -205,10 +227,15 @@ export default function AdminMembersPage() {
 
   const openEdit = (m: MemberUser) => {
     setEditingMember(m);
-    setEditSection(m.memberSection || '');
+    setEditRole(m.role);
+    setEditSection(
+      m.role === Role.ALUMNI || m.role === Role.VISITOR ? '' : m.memberSection || ''
+    );
     setEditTitle(m.memberTitle || '');
     setEditBranch(m.branch || '');
     setEditBatch(m.batch || '');
+    setEditRollNumber(m.rollNumber || '');
+    setEditSendEmail(true);
     setEditDirectoryPhoto(m.directoryPhoto || null);
     setEditShowSocialLinks(m.showSocialLinks !== false);
     setEditDisplayOrder(m.displayOrder ?? 0);
@@ -259,15 +286,85 @@ export default function AdminMembersPage() {
     e.preventDefault();
     if (!editingMember) return;
     setSaving(true);
+    setModalError(null);
     try {
+      const effectiveSection =
+        editRole === Role.ALUMNI || editRole === Role.VISITOR || !editSection
+          ? null
+          : editSection;
+
+      if (editRole !== editingMember.role) {
+        const roleRes = await fetch(`/api/admin/roles/${editingMember.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            role: editRole,
+            memberSection: effectiveSection,
+            memberTitle: editTitle.trim() || null,
+            branch: editBranch.trim() || null,
+            batch: editBatch.trim() || null,
+            rollNumber: editRollNumber.trim() || null,
+            directoryPhoto: editDirectoryPhoto,
+            sendEmail: editSendEmail,
+          }),
+        });
+        const roleData = await roleRes.json();
+        if (!roleRes.ok || !roleData.success) {
+          setModalError(roleData.error || 'Failed to update member role');
+          return;
+        }
+
+        const visualsChanged =
+          editDirectoryPhoto !== (editingMember.directoryPhoto || null) ||
+          editShowSocialLinks !== (editingMember.showSocialLinks !== false) ||
+          editDisplayOrder !== (editingMember.displayOrder ?? 0);
+
+        if (visualsChanged) {
+          const memberRes = await fetch(`/api/admin/members/${editingMember.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              memberSection: roleData.user?.memberSection ?? effectiveSection,
+              memberTitle: roleData.user?.memberTitle ?? editTitle,
+              branch: editBranch.trim(),
+              batch: editBatch.trim(),
+              rollNumber: editRollNumber.trim(),
+              directoryPhoto: editDirectoryPhoto,
+              showSocialLinks: editShowSocialLinks,
+              displayOrder: editDisplayOrder,
+            }),
+          });
+          const memberData = await memberRes.json();
+          if (!memberRes.ok || !memberData.success) {
+            setModalError(
+              memberData.error || 'Role updated, but failed to save portrait/order details'
+            );
+            return;
+          }
+        }
+
+        const missingNote =
+          Array.isArray(roleData.missingFields) && roleData.missingFields.length > 0
+            ? ` Optional missing fields (${roleData.missingFields.join(', ')}) can be filled anytime.`
+            : '';
+        setFeedback({
+          type: 'success',
+          text: `Updated role & profile for ${editingMember.name}.${missingNote}`,
+        });
+        setEditingMember(null);
+        fetchMembers();
+        return;
+      }
+
       const res = await fetch(`/api/admin/members/${editingMember.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          memberSection: editSection ? editSection : null,
+          memberSection: effectiveSection,
           memberTitle: editTitle,
           branch: editBranch,
           batch: editBatch,
+          rollNumber: editRollNumber,
           directoryPhoto: editDirectoryPhoto,
           showSocialLinks: editShowSocialLinks,
           displayOrder: editDisplayOrder,
@@ -282,10 +379,12 @@ export default function AdminMembersPage() {
         setEditingMember(null);
         fetchMembers();
       } else {
+        setModalError(data.error || 'Failed to update member');
         setFeedback({ type: 'error', text: data.error || 'Failed to update member' });
       }
     } catch (err) {
       console.error(err);
+      setModalError('Network error updating member');
       setFeedback({ type: 'error', text: 'Network error updating member' });
     } finally {
       setSaving(false);
@@ -318,7 +417,7 @@ export default function AdminMembersPage() {
       default:
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-medium bg-neutral-500/10 text-neutral-400 border border-neutral-500/20">
-            UNASSIGNED
+            MEMBER
           </span>
         );
     }
@@ -449,7 +548,7 @@ export default function AdminMembersPage() {
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              UNASSIGNED ({members.filter((m) => !m.memberSection).length})
+              MEMBER ({members.filter((m) => !m.memberSection).length})
             </button>
           )}
         </div>
@@ -725,18 +824,66 @@ export default function AdminMembersPage() {
                   </div>
                 </div>
 
+                {/* Society Role */}
+                <div className="space-y-1">
+                  <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
+                    Society Role *
+                  </label>
+                  <select
+                    value={editRole}
+                    onChange={(e) => {
+                      const newRole = e.target.value as Role;
+                      setEditRole(newRole);
+                      if (newRole === Role.ALUMNI) {
+                        setEditSection('');
+                        if (!editTitle.trim() || isStaleAlumnusTitle(editTitle)) {
+                          const b = editBranch.trim();
+                          const y = editBatch.trim() ? ` ${editBatch.trim().slice(-2)}'` : '';
+                          setEditTitle(b ? `${b}${y} Alumnus` : 'Alumnus');
+                        }
+                      } else if (newRole === Role.VISITOR) {
+                        setEditSection('');
+                        if (isStaleAlumnusTitle(editTitle)) {
+                          setEditTitle('');
+                        }
+                      } else {
+                        if (isStaleAlumnusTitle(editTitle)) {
+                          setEditTitle('');
+                        }
+                        if (!editSection) {
+                          setEditSection(
+                            newRole === Role.COORDINATOR
+                              ? MemberSection.COORDINATORS
+                              : newRole === Role.MEMBER
+                                ? MemberSection.TEAM
+                                : MemberSection.CORE
+                          );
+                        }
+                      }
+                    }}
+                    className="w-full rounded-xl border border-border bg-foreground/[0.02] p-2.5 text-xs text-foreground focus:border-amber-400 focus:outline-none font-mono"
+                  >
+                    {ALL_MEMBER_ROLES.map((r) => (
+                      <option key={r} value={r} className="bg-card">
+                        {formatRoleOption(r)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 {/* Section Classification */}
                 <div className="space-y-1">
                   <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
                     Club Section Classification *
                   </label>
                   <select
-                    value={editSection}
+                    value={editRole === Role.ALUMNI || editRole === Role.VISITOR ? '' : editSection}
+                    disabled={editRole === Role.ALUMNI || editRole === Role.VISITOR}
                     onChange={(e) => setEditSection(e.target.value as MemberSection | '')}
-                    className="w-full rounded-xl border border-border bg-foreground/[0.02] p-2.5 text-xs text-foreground focus:border-amber-400 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-foreground/[0.02] p-2.5 text-xs text-foreground focus:border-amber-400 focus:outline-none disabled:opacity-50"
                   >
                     <option value="" className="bg-card">
-                      UNASSIGNED (Society Member)
+                      MEMBER (Society Member)
                     </option>
                     <option value={MemberSection.COORDINATORS} className="bg-card">
                       COORDINATORS (Leadership)
@@ -748,7 +895,29 @@ export default function AdminMembersPage() {
                       TEAM MEMBERS (Active Club Members)
                     </option>
                   </select>
+                  {(editRole === Role.ALUMNI || editRole === Role.VISITOR) && (
+                    <p className="text-[10px] text-amber-500">
+                      {editRole === Role.ALUMNI
+                        ? 'Saving as Alumni moves this user to /community/alumni and removes them from Members.'
+                        : 'Saving as Student / Visitor removes this user from the Members directory.'}
+                    </p>
+                  )}
                 </div>
+
+                {editRole !== editingMember.role && (
+                  <label className="flex items-center gap-2.5 rounded-xl border border-border bg-foreground/[0.02] p-3 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={editSendEmail}
+                      onChange={(e) => setEditSendEmail(e.target.checked)}
+                      className="h-4 w-4 rounded border-border accent-amber-500 cursor-pointer"
+                    />
+                    <div className="flex items-center gap-1.5 text-xs text-foreground">
+                      <Mail size={13} className="text-amber-500 shrink-0" />
+                      <span>Send role update email notification to user</span>
+                    </div>
+                  </label>
+                )}
 
                 {/* Custom Title */}
                 <div className="space-y-1">
@@ -784,8 +953,8 @@ export default function AdminMembersPage() {
                   />
                 </div>
 
-                {/* Branch & Batch */}
-                <div className="grid grid-cols-2 gap-3">
+                {/* Branch, Batch & Roll Number */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1">
                     <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
                       Branch
@@ -809,6 +978,19 @@ export default function AdminMembersPage() {
                       onChange={(e) => setEditBatch(e.target.value)}
                       placeholder="e.g. 2026"
                       className="w-full rounded-xl border border-border bg-foreground/[0.02] p-2.5 text-xs text-foreground focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
+                      Roll Number
+                    </label>
+                    <input
+                      type="text"
+                      value={editRollNumber}
+                      onChange={(e) => setEditRollNumber(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full rounded-xl border border-border bg-foreground/[0.02] p-2.5 text-xs text-foreground focus:border-amber-400 focus:outline-none font-mono"
                     />
                   </div>
                 </div>

@@ -90,7 +90,7 @@ export function getOptimizedImageUrl(
 
   if (format) transforms.push(`f_${format}`);
   if (quality) transforms.push(`q_${quality}`);
-  if (dpr) transforms.push(`dpr_${dpr}`);
+  if (dpr !== undefined) transforms.push(`dpr_${dpr}`);
   if (width) transforms.push(`w_${Math.round(width)}`);
   if (height) transforms.push(`h_${Math.round(height)}`);
   if (width || height) transforms.push(`c_${crop}`);
@@ -165,15 +165,35 @@ export function getResponsiveImageProps(
   };
 }
 
-/** Pre-configured helper for 1:1 avatars (profile, alumni, members) */
+/** Pre-configured helper for 1:1 avatars (profile, navbar, comments) */
 export function getOptimizedAvatarUrl(url: string | null | undefined, size = 160): string {
   return getOptimizedImageUrl(url, {
     width: size,
     height: size,
     crop: 'fill',
+    gravity: 'auto:face',
     quality: 'auto:good',
     format: 'auto',
     dpr: 'auto',
+  });
+}
+
+/** Pre-configured helper for high-clarity 4:4.3 directory portraits (members, alumni) */
+export function getOptimizedPortraitUrl(
+  url: string | null | undefined,
+  width = 800,
+  aspectRatio = 4 / 4.3,
+  quality: ImageOptimizationOptions['quality'] = 'auto:good'
+): string {
+  const height = Math.round(width / aspectRatio);
+  return getOptimizedImageUrl(url, {
+    width,
+    height,
+    crop: 'fill',
+    gravity: 'auto:face',
+    quality,
+    format: 'auto',
+    dpr: 1,
   });
 }
 
@@ -191,6 +211,69 @@ export function getAlumniAvatarUrl(
     }
   }
   return `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name || 'Alumnus')}`;
+}
+
+/** Pre-configured helper for high-clarity 4:4.3 alumni directory portraits with initials fallback */
+export function getAlumniPortraitUrl(
+  photo: string | null | undefined,
+  name: string = 'Alumnus',
+  width = 1200
+): string {
+  if (photo && typeof photo === 'string') {
+    const trimmed = photo.trim();
+    if (trimmed && trimmed !== 'null' && trimmed !== 'undefined') {
+      const optimized = getOptimizedPortraitUrl(trimmed, width, 4 / 4.3);
+      if (optimized) return optimized;
+    }
+  }
+  return `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name || 'Alumnus')}`;
+}
+
+/** Responsive <picture> sources for 4:4.3 directory portraits (capped at 640w on mobile, 800w-1080w on desktop) */
+export function getDirectoryPortraitSources(
+  url: string | null | undefined,
+  fallbackName: string = 'Member'
+) {
+  const fallbackSrc = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fallbackName || 'Member')}`;
+  const trimmed = typeof url === 'string' ? url.trim() : '';
+  if (!trimmed || trimmed === 'null' || trimmed === 'undefined') {
+    return {
+      isCloudinary: false,
+      src: fallbackSrc,
+      fallbackSrc,
+      mobileSrcSet: '',
+      desktopSrcSet: '',
+    };
+  }
+
+  const isCloudinary =
+    trimmed.includes('cloudinary.com') &&
+    trimmed.includes('/upload/') &&
+    !trimmed.endsWith('.svg') &&
+    !trimmed.endsWith('.pdf');
+
+  if (!isCloudinary) {
+    return {
+      isCloudinary: false,
+      src: trimmed,
+      fallbackSrc,
+      mobileSrcSet: '',
+      desktopSrcSet: '',
+    };
+  }
+
+  const w480 = getOptimizedPortraitUrl(trimmed, 480, 4 / 4.3, 'auto:good');
+  const w640 = getOptimizedPortraitUrl(trimmed, 640, 4 / 4.3, 'auto:good');
+  const w800 = getOptimizedPortraitUrl(trimmed, 800, 4 / 4.3, 'auto:good');
+  const w1080 = getOptimizedPortraitUrl(trimmed, 1080, 4 / 4.3, 'auto:good');
+
+  return {
+    isCloudinary: true,
+    src: w800,
+    fallbackSrc,
+    mobileSrcSet: `${w480} 480w, ${w640} 640w`,
+    desktopSrcSet: `${w800} 800w, ${w1080} 1080w`,
+  };
 }
 
 /** Pre-configured helper for book and publication covers */

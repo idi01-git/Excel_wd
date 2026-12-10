@@ -13,7 +13,6 @@ const OFFICIAL_MEMBER_ROLES = [
   Role.OPERATIONS_HEAD,
   Role.TREASURER,
   Role.MEMBER,
-  Role.ALUMNI,
 ];
 
 export async function GET(req: Request) {

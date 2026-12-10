@@ -26,10 +26,15 @@ import {
   Globe,
   Mail,
   Check,
+  Camera,
 } from 'lucide-react';
 import { Role, VerificationStatus, MemberSection } from '@prisma/client';
 import { formatRole } from '@/lib/rbac';
 import { useLenis } from 'lenis/react';
+import { ImageCropperModal } from '@/components/ui/ImageCropperModal';
+import { uploadImageBlob } from '@/lib/upload';
+import { validateUploadFile, ACCEPT_MAP } from '@/lib/file-validation';
+import { resolveDirectoryPhoto } from '@/lib/alumni-sync';
 
 interface UserRecord {
   id: string;
@@ -39,6 +44,7 @@ interface UserRecord {
   role: Role;
   verificationStatus: VerificationStatus;
   profilePhoto?: string | null;
+  directoryPhoto?: string | null;
   bio?: string | null;
   branch?: string | null;
   batch?: string | null;
@@ -47,6 +53,19 @@ interface UserRecord {
   memberSection?: MemberSection | null;
   memberTitle?: string | null;
   createdAt: string;
+  alumniProfile?: {
+    id: string;
+    photo?: string | null;
+    batch?: string | null;
+    branch?: string | null;
+    email?: string | null;
+    currentPosition?: string | null;
+    excelsiorPosition?: string | null;
+    linkedin?: string | null;
+    instagram?: string | null;
+    phone?: string | null;
+    message?: string | null;
+  } | null;
   _count?: {
     publications: number;
     comments: number;
@@ -66,11 +85,17 @@ const ALL_ROLES: Role[] = [
 ];
 
 const SECTIONS: { value: MemberSection | 'NONE'; label: string }[] = [
-  { value: 'NONE', label: 'No Special Section' },
+  { value: 'NONE', label: 'Member (General Roster)' },
   { value: 'COORDINATORS', label: 'Coordinators' },
   { value: 'CORE', label: 'Core Committee' },
   { value: 'TEAM', label: 'Team Members' },
 ];
+
+const formatRoleOption = (role: Role) =>
+  role === Role.VISITOR ? 'Student / Visitor' : formatRole(role);
+
+const isStaleAlumnusTitle = (title?: string | null) =>
+  Boolean(title && /\bAlumnus\b/i.test(title));
 
 type TabKey = 'members' | 'alumni' | 'pending' | 'all';
 
@@ -110,8 +135,18 @@ export default function AdminRolesPage() {
   const [rejectionReason, setRejectionReason] = useState('');
   const [detailModalUser, setDetailModalUser] = useState<UserRecord | null>(null);
   const [editRole, setEditRole] = useState<Role>(Role.MEMBER);
+  const [editVerificationStatus, setEditVerificationStatus] = useState<VerificationStatus>(VerificationStatus.VERIFIED);
   const [editSection, setEditSection] = useState<MemberSection | 'NONE'>('NONE');
   const [editTitle, setEditTitle] = useState('');
+  const [editBranch, setEditBranch] = useState('');
+  const [editBatch, setEditBatch] = useState('');
+  const [editRollNumber, setEditRollNumber] = useState('');
+  const [editDirectoryPhoto, setEditDirectoryPhoto] = useState<string | null>(null);
+  const [editSendEmail, setEditSendEmail] = useState(true);
+  const [cropperRawSrc, setCropperRawSrc] = useState<string | null>(null);
+  const [isCropperOpen, setIsCropperOpen] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   // Lock scroll when modals are open
   useEffect(() => {
@@ -237,17 +272,73 @@ export default function AdminRolesPage() {
 
   // Open User Detail & Role Management Drawer
   const openDetailModal = (user: UserRecord) => {
+    const resolvedBranch = user.branch || user.alumniProfile?.branch || '';
+    const resolvedBatch = user.batch || user.alumniProfile?.batch || '';
+    const resolvedPhoto =
+      user.directoryPhoto ||
+      user.alumniProfile?.photo ||
+      resolveDirectoryPhoto(null, null, user.profilePhoto);
+
     setDetailModalUser(user);
     setEditRole(user.role);
-    setEditSection(user.memberSection || 'NONE');
-    
+    setEditVerificationStatus(user.verificationStatus);
+    setEditSection(
+      user.role === Role.ALUMNI || user.role === Role.VISITOR
+        ? 'NONE'
+        : user.memberSection || 'NONE'
+    );
+    setEditBranch(resolvedBranch);
+    setEditBatch(resolvedBatch);
+    setEditRollNumber(user.rollNumber || '');
+    setEditDirectoryPhoto(resolvedPhoto);
+    setEditSendEmail(true);
+    setModalError(null);
+
     // Auto-suggest alumni byline (e.g. IT 24' Alumnus) if not already set
     if (user.role === 'ALUMNI' && !user.memberTitle) {
-      const b = user.branch || '';
-      const y = user.batch ? ` ${user.batch.slice(-2)}'` : '';
-      setEditTitle(b ? `${b}${y} Alumnus` : 'Alumnus');
+      if (user.alumniProfile?.excelsiorPosition) {
+        setEditTitle(user.alumniProfile.excelsiorPosition);
+      } else {
+        const y = resolvedBatch ? ` ${resolvedBatch.slice(-2)}'` : '';
+        setEditTitle(resolvedBranch ? `${resolvedBranch}${y} Alumnus` : 'Alumnus');
+      }
     } else {
-      setEditTitle(user.memberTitle || '');
+      setEditTitle(user.memberTitle || user.alumniProfile?.excelsiorPosition || '');
+    }
+  };
+
+  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setModalError(null);
+    const validation = validateUploadFile(file, 'AVATAR');
+    if (!validation.valid) {
+      setModalError(validation.error || 'Please upload an image under 10MB.');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setCropperRawSrc(reader.result as string);
+      setIsCropperOpen(true);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleCropComplete = async (blob: Blob) => {
+    setIsCropperOpen(false);
+    setUploadingPhoto(true);
+    setModalError(null);
+    try {
+      const folder = editRole === Role.ALUMNI ? 'alumni-photos' : 'members-directory';
+      const url = await uploadImageBlob(blob, folder);
+      setEditDirectoryPhoto(url);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to upload portrait image.';
+      setModalError(msg);
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -256,26 +347,43 @@ export default function AdminRolesPage() {
     if (!detailModalUser) return;
     setActionLoading(detailModalUser.id);
     setFeedbackMessage(null);
+    setModalError(null);
     try {
+      const effectiveSection =
+        editRole === Role.ALUMNI || editRole === Role.VISITOR || editSection === 'NONE'
+          ? null
+          : editSection;
+
       const res = await fetch(`/api/admin/roles/${detailModalUser.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           role: editRole,
-          memberSection: editSection === 'NONE' ? null : editSection,
+          verificationStatus: editVerificationStatus,
+          memberSection: effectiveSection,
           memberTitle: editTitle.trim() || null,
+          branch: editBranch.trim() || null,
+          batch: editBatch.trim() || null,
+          rollNumber: editRollNumber.trim() || null,
+          directoryPhoto: editDirectoryPhoto,
+          sendEmail: editSendEmail,
         }),
       });
 
       const data = await res.json();
       if (res.ok && data.success) {
+        const missingNote =
+          Array.isArray(data.missingFields) && data.missingFields.length > 0
+            ? ` Optional missing fields (${data.missingFields.join(', ')}) can be updated anytime.`
+            : '';
         setFeedbackMessage({
           type: 'success',
-          text: `Updated role and directory attributes for ${detailModalUser.name}!`,
+          text: `Updated role and profile for ${detailModalUser.name}!${missingNote}`,
         });
         setDetailModalUser(null);
         fetchUsers();
       } else {
+        setModalError(data.error || 'Failed to update user');
         setFeedbackMessage({
           type: 'error',
           text: data.error || 'Failed to update user',
@@ -283,6 +391,7 @@ export default function AdminRolesPage() {
       }
     } catch (err) {
       console.error(err);
+      setModalError('Network error saving changes');
       setFeedbackMessage({ type: 'error', text: 'Network error saving changes' });
     } finally {
       setActionLoading(null);
@@ -824,10 +933,81 @@ export default function AdminRolesPage() {
 
               {/* Role & Leadership Controls */}
               <div className="space-y-4 pt-2">
+                {modalError && (
+                  <div className="p-3 rounded-xl border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 text-xs flex items-center justify-between gap-2">
+                    <span className="font-semibold">{modalError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setModalError(null)}
+                      className="p-0.5 text-red-500 hover:text-red-700 cursor-pointer"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                )}
+
                 <h4 className="font-mono text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 flex items-center gap-1.5">
                   <Shield size={14} className="text-amber-500" />
-                  <span>Assign Role &amp; Society Wing</span>
+                  <span>Assign Role, Verification &amp; Directory Portrait</span>
                 </h4>
+
+                {/* Directory / Alumni Portrait Uploader (4:4.3) */}
+                <div className="flex items-center gap-4 p-3.5 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#141414]">
+                  <div className="w-14 h-[60px] rounded-xl overflow-hidden bg-neutral-200 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shrink-0 flex items-center justify-center font-serif font-bold text-lg text-neutral-500">
+                    {editDirectoryPhoto ||
+                    resolveDirectoryPhoto(
+                      detailModalUser.alumniProfile?.photo,
+                      detailModalUser.directoryPhoto,
+                      detailModalUser.profilePhoto
+                    ) ? (
+                      <img
+                        src={
+                          editDirectoryPhoto ||
+                          resolveDirectoryPhoto(
+                            detailModalUser.alumniProfile?.photo,
+                            detailModalUser.directoryPhoto,
+                            detailModalUser.profilePhoto
+                          ) ||
+                          ''
+                        }
+                        alt={detailModalUser.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      detailModalUser.name.charAt(0).toUpperCase()
+                    )}
+                  </div>
+                  <div className="space-y-1 flex-1 min-w-0">
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <label
+                        htmlFor="role-directory-photo-upload"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-[#1a1a1a] hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-mono text-neutral-800 dark:text-neutral-200 cursor-pointer transition-colors"
+                      >
+                        <Camera size={13} />
+                        <span>{uploadingPhoto ? 'Uploading...' : 'Upload & Crop Portrait'}</span>
+                      </label>
+                      {editDirectoryPhoto && (
+                        <button
+                          type="button"
+                          onClick={() => setEditDirectoryPhoto(null)}
+                          className="text-[11px] font-mono text-red-500 hover:underline cursor-pointer"
+                        >
+                          Remove Photo
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id="role-directory-photo-upload"
+                      type="file"
+                      accept={ACCEPT_MAP.AVATAR}
+                      onChange={handlePhotoSelect}
+                      className="hidden"
+                    />
+                    <p className="text-[10px] text-neutral-400">
+                      Shown in {editRole === Role.ALUMNI ? 'Alumni Directory' : 'Members Directory'} (auto-uses uploaded account photo if available)
+                    </p>
+                  </div>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* Role Selector */}
@@ -838,11 +1018,30 @@ export default function AdminRolesPage() {
                       onChange={(e) => {
                         const newRole = e.target.value as Role;
                         setEditRole(newRole);
-                        if (newRole === 'ALUMNI') {
-                          if (!editTitle && detailModalUser) {
-                            const b = detailModalUser.branch || '';
-                            const y = detailModalUser.batch ? ` ${detailModalUser.batch.slice(-2)}'` : '';
+                        if (newRole === Role.ALUMNI) {
+                          setEditSection('NONE');
+                          if (!editTitle.trim() || isStaleAlumnusTitle(editTitle)) {
+                            const b = editBranch.trim();
+                            const y = editBatch.trim() ? ` ${editBatch.trim().slice(-2)}'` : '';
                             setEditTitle(b ? `${b}${y} Alumnus` : 'Alumnus');
+                          }
+                        } else if (newRole === Role.VISITOR) {
+                          setEditSection('NONE');
+                          if (isStaleAlumnusTitle(editTitle)) {
+                            setEditTitle('');
+                          }
+                        } else {
+                          if (isStaleAlumnusTitle(editTitle)) {
+                            setEditTitle('');
+                          }
+                          if (editSection === 'NONE') {
+                            setEditSection(
+                              newRole === Role.COORDINATOR
+                                ? MemberSection.COORDINATORS
+                                : newRole === Role.MEMBER
+                                  ? MemberSection.TEAM
+                                  : MemberSection.CORE
+                            );
                           }
                         }
                       }}
@@ -850,19 +1049,36 @@ export default function AdminRolesPage() {
                     >
                       {ALL_ROLES.map((r) => (
                         <option key={r} value={r}>
-                          {formatRole(r)}
+                          {formatRoleOption(r)}
                         </option>
                       ))}
                     </select>
                   </div>
 
+                  {/* Verification Status Selector */}
+                  <div className="space-y-1.5">
+                    <label className="font-mono text-[10.5px] uppercase font-bold text-neutral-400">Verification Status</label>
+                    <select
+                      value={editVerificationStatus}
+                      onChange={(e) => setEditVerificationStatus(e.target.value as VerificationStatus)}
+                      className="w-full h-11 px-3 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#141414] text-xs font-mono font-bold text-neutral-900 dark:text-white focus:border-neutral-950 dark:focus:border-white focus:outline-none"
+                    >
+                      <option value={VerificationStatus.VERIFIED}>Verified / Approved</option>
+                      <option value={VerificationStatus.PENDING}>Pending Review</option>
+                      <option value={VerificationStatus.REJECTED}>Rejected</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* Section Selector */}
                   <div className="space-y-1.5">
-                    <label className="font-mono text-[10.5px] uppercase font-bold text-neutral-400">Directory Section</label>
+                    <label className="font-mono text-[10.5px] uppercase font-bold text-neutral-400">Members Directory Section</label>
                     <select
-                      value={editSection}
-                      onChange={(e) => setEditSection(e.target.value as any)}
-                      className="w-full h-11 px-3 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#141414] text-xs font-mono font-bold text-neutral-900 dark:text-white focus:border-neutral-950 dark:focus:border-white focus:outline-none"
+                      value={editRole === Role.ALUMNI || editRole === Role.VISITOR ? 'NONE' : editSection}
+                      disabled={editRole === Role.ALUMNI || editRole === Role.VISITOR}
+                      onChange={(e) => setEditSection(e.target.value as MemberSection | 'NONE')}
+                      className="w-full h-11 px-3 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#141414] text-xs font-mono font-bold text-neutral-900 dark:text-white focus:border-neutral-950 dark:focus:border-white focus:outline-none disabled:opacity-50"
                     >
                       {SECTIONS.map((s) => (
                         <option key={s.value} value={s.value}>
@@ -870,20 +1086,75 @@ export default function AdminRolesPage() {
                         </option>
                       ))}
                     </select>
+                    {(editRole === Role.ALUMNI || editRole === Role.VISITOR) && (
+                      <p className="text-[10px] text-neutral-400">
+                        {editRole === Role.ALUMNI
+                          ? 'Alumni appear in /community/alumni, not Members.'
+                          : 'Students / Visitors are not listed in Members.'}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Member Title / Wing */}
+                  <div className="space-y-1.5">
+                    <label className="font-mono text-[10.5px] uppercase font-bold text-neutral-400">Assigned Title or Wing</label>
+                    <input
+                      type="text"
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      placeholder="e.g. Lead Technical Architect, Chief Editor"
+                      className="w-full h-11 px-3.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#141414] text-xs text-neutral-900 dark:text-white focus:border-neutral-950 dark:focus:border-white focus:outline-none"
+                    />
                   </div>
                 </div>
 
-                {/* Member Title / Wing */}
-                <div className="space-y-1.5">
-                  <label className="font-mono text-[10.5px] uppercase font-bold text-neutral-400">Assigned Title or Wing</label>
-                  <input
-                    type="text"
-                    value={editTitle}
-                    onChange={(e) => setEditTitle(e.target.value)}
-                    placeholder="e.g. Lead Technical Architect, Chief Editor"
-                    className="w-full h-11 px-3.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#141414] text-xs text-neutral-900 dark:text-white focus:border-neutral-950 dark:focus:border-white focus:outline-none"
-                  />
+                {/* Editable Academic Fields (optional during conversion, editable anytime) */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="font-mono text-[10.5px] uppercase font-bold text-neutral-400">Branch</label>
+                    <input
+                      type="text"
+                      value={editBranch}
+                      onChange={(e) => setEditBranch(e.target.value)}
+                      placeholder="e.g. CSE, IT"
+                      className="w-full h-10 px-3 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#141414] text-xs font-mono text-neutral-900 dark:text-white focus:border-neutral-950 dark:focus:border-white focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="font-mono text-[10.5px] uppercase font-bold text-neutral-400">Batch</label>
+                    <input
+                      type="text"
+                      value={editBatch}
+                      onChange={(e) => setEditBatch(e.target.value)}
+                      placeholder="e.g. 2024 or 2027"
+                      className="w-full h-10 px-3 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#141414] text-xs font-mono text-neutral-900 dark:text-white focus:border-neutral-950 dark:focus:border-white focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="font-mono text-[10.5px] uppercase font-bold text-neutral-400">Roll Number</label>
+                    <input
+                      type="text"
+                      value={editRollNumber}
+                      onChange={(e) => setEditRollNumber(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full h-10 px-3 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#141414] text-xs font-mono text-neutral-900 dark:text-white focus:border-neutral-950 dark:focus:border-white focus:outline-none"
+                    />
+                  </div>
                 </div>
+
+                {/* Email notification toggle */}
+                <label className="flex items-center gap-2.5 p-3 rounded-xl border border-neutral-200/80 dark:border-neutral-800/80 bg-neutral-50/70 dark:bg-[#141414] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={editSendEmail}
+                    onChange={(e) => setEditSendEmail(e.target.checked)}
+                    className="h-4 w-4 rounded border-neutral-300 dark:border-neutral-700 accent-neutral-900 dark:accent-white cursor-pointer"
+                  />
+                  <div className="flex items-center gap-1.5 text-xs text-neutral-700 dark:text-neutral-300">
+                    <Mail size={13} className="text-neutral-400 shrink-0" />
+                    <span>Send transactional email notification if role or verification changes</span>
+                  </div>
+                </label>
               </div>
 
               {/* Action Buttons */}
@@ -984,6 +1255,20 @@ export default function AdminRolesPage() {
           </div>
         )}
       </AnimatePresence>
+
+      {/* 4:4.3 Directory Portrait Cropper */}
+      {cropperRawSrc && (
+        <ImageCropperModal
+          isOpen={isCropperOpen}
+          imageSrc={cropperRawSrc}
+          aspectRatio={4 / 4.3}
+          aspectPresetLabel={
+            editRole === Role.ALUMNI ? 'Alumni Portrait (4:4.3)' : 'Directory Portrait (4:4.3)'
+          }
+          onCropComplete={handleCropComplete}
+          onCancel={() => setIsCropperOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { isStaff } from '@/lib/rbac';
 import { sortAlumni } from '@/lib/alumni-sort';
+import { cleanNullableString, resolveDirectoryPhoto } from '@/lib/alumni-sync';
 
 export async function GET() {
   try {
@@ -34,6 +35,8 @@ export async function GET() {
             id: true,
             username: true,
             role: true,
+            profilePhoto: true,
+            directoryPhoto: true,
           },
         },
       },
@@ -43,30 +46,31 @@ export async function GET() {
       ],
     });
 
-    const cleanStr = (val: string | null | undefined): string | null => {
-      if (!val) return null;
-      const trimmed = String(val).trim();
-      return trimmed === '' || trimmed === 'null' || trimmed === 'undefined' ? null : trimmed;
-    };
-
     const sanitizedAlumni = alumni.map((alum) => {
-      const { email, phone, instagram, linkedin, showSocialsToTeam, ...publicData } = alum;
+      const { email, phone, instagram, linkedin, showSocialsToTeam, user, ...publicData } = alum;
 
       // 1. Email & Phone: strictly Coordinator and Core Committee only
-      const safeEmail = isCoreCommittee ? cleanStr(email) : null;
-      const safePhone = isCoreCommittee ? cleanStr(phone) : null;
+      const safeEmail = isCoreCommittee ? cleanNullableString(email) : null;
+      const safePhone = isCoreCommittee ? cleanNullableString(phone) : null;
 
       // 2. Instagram & LinkedIn: visible to Core Committee, or Club Team IF showSocialsToTeam is true
       const canSeeSocials = isCoreCommittee || (isClubTeam && showSocialsToTeam);
-      const safeInstagram = canSeeSocials ? cleanStr(instagram) : null;
-      const safeLinkedin = canSeeSocials ? cleanStr(linkedin) : null;
+      const safeInstagram = canSeeSocials ? cleanNullableString(instagram) : null;
+      const safeLinkedin = canSeeSocials ? cleanNullableString(linkedin) : null;
+
+      const resolvedPhoto = resolveDirectoryPhoto(
+        publicData.photo,
+        user?.directoryPhoto,
+        user?.profilePhoto
+      );
 
       return {
         ...publicData,
-        photo: cleanStr(publicData.photo),
-        currentPosition: cleanStr(publicData.currentPosition),
-        excelsiorPosition: cleanStr(publicData.excelsiorPosition),
-        message: cleanStr(publicData.message),
+        user: user ? { id: user.id, username: user.username, role: user.role } : null,
+        photo: resolvedPhoto,
+        currentPosition: cleanNullableString(publicData.currentPosition),
+        excelsiorPosition: cleanNullableString(publicData.excelsiorPosition),
+        message: cleanNullableString(publicData.message),
         email: safeEmail,
         phone: safePhone,
         instagram: safeInstagram,

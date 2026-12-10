@@ -183,7 +183,7 @@ export function ImageCropperModal({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const outputSize = Math.min(1200, Math.max(800, Math.round(frameWidth * 3)));
+    const outputSize = Math.min(1400, Math.max(1000, Math.round(frameWidth * 4)));
     const outputWidth = outputSize;
     const outputHeight = Math.round(outputSize / targetRatio);
 
@@ -192,18 +192,17 @@ export function ImageCropperModal({
 
     const factor = outputWidth / frameWidth;
 
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, outputWidth, outputHeight);
 
     ctx.save();
-    
-    // Circular crop clipping
-    if (isCircular) {
-      ctx.beginPath();
-      ctx.arc(outputWidth / 2, outputHeight / 2, Math.min(outputWidth, outputHeight) / 2, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.clip();
-    }
+
+    // Note: Keep the exported image full-bleed (rectangular/square) even when `isCircular`
+    // is true in the preview UI, so circular avatars (`rounded-full`) and rectangular
+    // directory cards (`4:4.3`) both render cleanly without black-corner circle cutouts.
 
     // 1. Move to canvas center
     ctx.translate(outputWidth / 2, outputHeight / 2);
@@ -233,7 +232,7 @@ export function ImageCropperModal({
       'image/webp',
       0.95
     );
-  }, [imageLoaded, targetRatio, frameWidth, frameHeight, baseW, baseH, rotation, scale, position, onCropComplete, isCircular]);
+  }, [imageLoaded, targetRatio, frameWidth, baseW, baseH, rotation, scale, position, onCropComplete]);
 
   if (!isOpen) return null;
 

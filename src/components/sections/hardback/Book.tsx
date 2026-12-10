@@ -2,7 +2,7 @@
 
 import React, { useMemo, useEffect } from 'react';
 import * as THREE from 'three';
-import { ThreeEvent } from '@react-three/fiber';
+import { ThreeEvent, useThree } from '@react-three/fiber';
 import {
   BookData,
   COVER_THICK,
@@ -13,7 +13,6 @@ import {
   makeSpineTexture,
   makeCoverTexture,
   makeBackCoverTexture,
-  makeImageCoverTexture,
   makeInsidePageTexture,
   makeInsideCoverTexture,
   PAGE_EDGE_COLOR,
@@ -22,6 +21,7 @@ import {
 
 interface BookProps {
   book: BookData;
+  loadInsidePages?: boolean;
   groupRef?: (node: THREE.Group | null) => void;
   pivotRef?: (node: THREE.Group | null) => void;
   initialPosition?: [number, number, number];
@@ -32,6 +32,7 @@ interface BookProps {
 
 export const Book: React.FC<BookProps> = ({
   book,
+  loadInsidePages = false,
   groupRef,
   pivotRef,
   initialPosition = [0, 0, 0],
@@ -39,82 +40,88 @@ export const Book: React.FC<BookProps> = ({
   onPointerOver,
   onPointerOut,
 }) => {
+  const invalidate = useThree((state) => state.invalidate);
   const W = book.width;
   const H = book.height;
   const D = book.spineThickness;
   const PAGE_T = D - 2 * COVER_THICK;
   const xCenter = SPINE_WRAP_T / 2;
 
-  // Textures memoized per book
-  const textures = useMemo(() => {
+  // Outer textures cached globally; inside spread pages generated lazily when opened
+  const outerTextures = useMemo(() => {
     const spineTex = makeSpineTexture(book);
-    const coverTex = book.coverImage
-      ? makeImageCoverTexture(book)
-      : makeCoverTexture(book);
+    const coverTex = makeCoverTexture(book, invalidate);
     const backCoverTex = makeBackCoverTexture(book);
-    const insidePageTex = makeInsidePageTexture(book);
-    const insideCoverTex = makeInsideCoverTexture(book);
 
     return {
       spineTex,
       coverTex,
       backCoverTex,
-      insidePageTex,
-      insideCoverTex,
     };
-  }, [book]);
+  }, [book, invalidate]);
 
-  // Clean up textures on unmount
-  useEffect(() => {
-    return () => {
-      textures.spineTex.dispose();
-      textures.coverTex.dispose();
-      textures.backCoverTex.dispose();
-      textures.insidePageTex.dispose();
-      textures.insideCoverTex.dispose();
+  const insideTextures = useMemo(() => {
+    if (!loadInsidePages) return null;
+    return {
+      insidePageTex: makeInsidePageTexture(book),
+      insideCoverTex: makeInsideCoverTexture(book),
     };
-  }, [textures]);
+  }, [book, loadInsidePages]);
 
   // Materials for 4 parts with exact face ordering [+X, -X, +Y, -Y, +Z, -Z]
   const materials = useMemo(() => {
-    // 1. Back Cover Materials
+    // 1. Back Cover Materials (opaque when settled so they depth-sort cleanly above floor shadows)
     const backCoverMats: THREE.MeshStandardMaterial[] = [
-      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.7, transparent: true, depthWrite: true }), // +X
-      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.6, transparent: true, depthWrite: true }),  // -X
-      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.7, transparent: true, depthWrite: true }), // +Y
-      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.7, transparent: true, depthWrite: true }), // -Y
-      new THREE.MeshStandardMaterial({ color: INNER_CREAM_COLOR, roughness: 0.7, transparent: true, depthWrite: true }),// +Z
-      new THREE.MeshStandardMaterial({ map: textures.backCoverTex, roughness: 0.58, metalness: 0.08, transparent: true, depthWrite: true }), // -Z (foil badge back)
+      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.7, transparent: false, depthWrite: true }), // +X
+      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.6, transparent: false, depthWrite: true }),  // -X
+      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.7, transparent: false, depthWrite: true }), // +Y
+      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.7, transparent: false, depthWrite: true }), // -Y
+      new THREE.MeshStandardMaterial({ color: INNER_CREAM_COLOR, roughness: 0.7, transparent: false, depthWrite: true }),// +Z
+      new THREE.MeshStandardMaterial({ map: outerTextures.backCoverTex, roughness: 0.58, metalness: 0.08, transparent: false, depthWrite: true }), // -Z (foil badge back)
     ];
 
     // 2. Page Block Materials
     const pageBlockMats: THREE.MeshStandardMaterial[] = [
-      new THREE.MeshStandardMaterial({ color: PAGE_EDGE_COLOR, roughness: 0.95, transparent: true, depthWrite: true }), // +X (fore-edge)
-      new THREE.MeshStandardMaterial({ color: PAGE_EDGE_COLOR, roughness: 0.95, transparent: true, depthWrite: true }), // -X (gutter)
-      new THREE.MeshStandardMaterial({ color: PAGE_EDGE_COLOR, roughness: 0.95, transparent: true, depthWrite: true }), // +Y
-      new THREE.MeshStandardMaterial({ color: PAGE_EDGE_COLOR, roughness: 0.95, transparent: true, depthWrite: true }), // -Y
-      new THREE.MeshStandardMaterial({ map: textures.insidePageTex, roughness: 0.95, transparent: true, depthWrite: true }), // +Z (visible excerpt page)
-      new THREE.MeshStandardMaterial({ color: PAGE_EDGE_COLOR, roughness: 0.95, transparent: true, depthWrite: true }), // -Z
+      new THREE.MeshStandardMaterial({ color: PAGE_EDGE_COLOR, roughness: 0.95, transparent: false, depthWrite: true }), // +X (fore-edge)
+      new THREE.MeshStandardMaterial({ color: PAGE_EDGE_COLOR, roughness: 0.95, transparent: false, depthWrite: true }), // -X (gutter)
+      new THREE.MeshStandardMaterial({ color: PAGE_EDGE_COLOR, roughness: 0.95, transparent: false, depthWrite: true }), // +Y
+      new THREE.MeshStandardMaterial({ color: PAGE_EDGE_COLOR, roughness: 0.95, transparent: false, depthWrite: true }), // -Y
+      new THREE.MeshStandardMaterial({
+        ...(insideTextures?.insidePageTex
+          ? { map: insideTextures.insidePageTex }
+          : { color: INNER_CREAM_COLOR }),
+        roughness: 0.95,
+        transparent: false,
+        depthWrite: true,
+      }), // +Z (visible excerpt page)
+      new THREE.MeshStandardMaterial({ color: PAGE_EDGE_COLOR, roughness: 0.95, transparent: false, depthWrite: true }), // -Z
     ];
 
     // 3. Front Cover Materials
     const frontCoverMats: THREE.MeshStandardMaterial[] = [
-      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.7, transparent: true, depthWrite: true }), // +X
-      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.6, transparent: true, depthWrite: true }),  // -X
-      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.7, transparent: true, depthWrite: true }), // +Y
-      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.7, transparent: true, depthWrite: true }), // -Y
-      new THREE.MeshStandardMaterial({ map: textures.coverTex, roughness: 0.55, metalness: 0.1, transparent: true, depthWrite: true }), // +Z (cover front)
-      new THREE.MeshStandardMaterial({ map: textures.insideCoverTex, roughness: 0.85, transparent: true, depthWrite: true }), // -Z (inside frontispiece)
+      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.7, transparent: false, depthWrite: true }), // +X
+      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.6, transparent: false, depthWrite: true }),  // -X
+      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.7, transparent: false, depthWrite: true }), // +Y
+      new THREE.MeshStandardMaterial({ color: book.coverColor, roughness: 0.7, transparent: false, depthWrite: true }), // -Y
+      new THREE.MeshStandardMaterial({ map: outerTextures.coverTex, roughness: 0.55, metalness: 0.1, transparent: false, depthWrite: true }), // +Z (cover front)
+      new THREE.MeshStandardMaterial({
+        ...(insideTextures?.insideCoverTex
+          ? { map: insideTextures.insideCoverTex }
+          : { color: INNER_CREAM_COLOR }),
+        roughness: 0.85,
+        transparent: false,
+        depthWrite: true,
+      }), // -Z (inside frontispiece)
     ];
 
     // 4. Spine Wrap Materials
     const spineWrapMats: THREE.MeshStandardMaterial[] = [
-      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.6, transparent: true, depthWrite: true }),  // +X
-      new THREE.MeshStandardMaterial({ map: textures.spineTex, roughness: 0.6, transparent: true, depthWrite: true }),   // -X (visible spine text)
-      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.6, transparent: true, depthWrite: true }),  // +Y
-      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.6, transparent: true, depthWrite: true }),  // -Y
-      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.6, transparent: true, depthWrite: true }),  // +Z
-      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.6, transparent: true, depthWrite: true }),  // -Z
+      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.6, transparent: false, depthWrite: true }),  // +X
+      new THREE.MeshStandardMaterial({ map: outerTextures.spineTex, roughness: 0.6, transparent: false, depthWrite: true }),   // -X (visible spine text)
+      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.6, transparent: false, depthWrite: true }),  // +Y
+      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.6, transparent: false, depthWrite: true }),  // -Y
+      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.6, transparent: false, depthWrite: true }),  // +Z
+      new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: 0.6, transparent: false, depthWrite: true }),  // -Z
     ];
 
     return {
@@ -123,16 +130,17 @@ export const Book: React.FC<BookProps> = ({
       frontCoverMats,
       spineWrapMats,
     };
-  }, [book, textures]);
+  }, [book, outerTextures, insideTextures]);
 
-  // Clean up materials on unmount
+  // Clean up per-instance materials on unmount (shared textures stay cached in Map)
   useEffect(() => {
+    invalidate();
     return () => {
       Object.values(materials).forEach((matList) => {
         matList.forEach((m) => m.dispose());
       });
     };
-  }, [materials]);
+  }, [materials, invalidate]);
 
   return (
     <group
@@ -147,7 +155,6 @@ export const Book: React.FC<BookProps> = ({
         position={[xCenter, 0, -D / 2 + COVER_THICK / 2]}
         material={materials.backCoverMats}
         castShadow
-        receiveShadow
       >
         <boxGeometry args={[W, H, COVER_THICK]} />
       </mesh>
@@ -157,7 +164,6 @@ export const Book: React.FC<BookProps> = ({
         position={[xCenter + PAGE_INSET / 2, 0, -D / 2 + COVER_THICK + PAGE_T / 2]}
         material={materials.pageBlockMats}
         castShadow
-        receiveShadow
       >
         <boxGeometry args={[W - PAGE_INSET, H - PAGE_INSET, PAGE_T]} />
       </mesh>
@@ -167,7 +173,6 @@ export const Book: React.FC<BookProps> = ({
         position={[xCenter - W / 2 - SPINE_WRAP_T / 2, 0, 0]}
         material={materials.spineWrapMats}
         castShadow
-        receiveShadow
       >
         <boxGeometry args={[SPINE_WRAP_T, H, D]} />
       </mesh>
@@ -181,7 +186,6 @@ export const Book: React.FC<BookProps> = ({
           position={[W / 2, 0, 0]}
           material={materials.frontCoverMats}
           castShadow
-          receiveShadow
         >
           <boxGeometry args={[W, H, COVER_THICK]} />
         </mesh>

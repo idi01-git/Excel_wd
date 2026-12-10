@@ -2,29 +2,38 @@
 'use client';
 
 import { useEffect } from 'react';
-import dynamic from 'next/dynamic';
-import type { BookData } from '@/components/sections/hardback/hardback-data';
-
-// Dynamically import Hardback 3D experience with initialBooks passed
-const Hardback = dynamic(
-  () => import('@/components/sections/hardback/Hardback'),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="w-full h-screen bg-[#1a130a] flex items-center justify-center">
-        <div className="text-center font-serif text-[#f3ecd8] opacity-70 tracking-widest uppercase text-sm">
-          Opening the study…
-        </div>
-      </div>
-    ),
-  }
-);
+import Hardback from '@/components/sections/hardback/Hardback';
+import {
+  BG_IMAGE_DARK,
+  BG_IMAGE_LIGHT,
+  type BookData,
+} from '@/components/sections/hardback/hardback-data';
+import { getOptimizedCoverUrl } from '@/lib/image-optimization';
 
 export default function EditorsShelfClient({
   initialBooks,
 }: {
   initialBooks: BookData[];
 }) {
+  // Pre-warm active backdrop and book cover images in parallel with the 3D scene chunk
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const isDark =
+      document.documentElement.classList.contains('dark') ||
+      document.documentElement.getAttribute('data-theme') === 'dark';
+
+    const bgImg = new Image();
+    bgImg.src = isDark ? BG_IMAGE_DARK : BG_IMAGE_LIGHT;
+
+    initialBooks.forEach((book) => {
+      if (book.coverImage) {
+        const img = new Image();
+        if (book.coverImage.startsWith('http')) img.crossOrigin = 'anonymous';
+        img.src = getOptimizedCoverUrl(book.coverImage, 800);
+      }
+    });
+  }, [initialBooks]);
+
   // Lock ALL scroll on html + body while on the 3D shelf page
   useEffect(() => {
     const html = document.documentElement;

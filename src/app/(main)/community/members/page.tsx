@@ -4,7 +4,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence, useMotionValue, useSpring, useTransform } from 'motion/react';
-import { getOptimizedAvatarUrl } from '@/lib/image-optimization';
+import { DirectoryPortrait } from '@/components/ui/DirectoryPortrait';
 
 interface Member {
   id: string;
@@ -101,7 +101,15 @@ function getMemberBatchBranch(member: Member) {
 }
 
 // ─── Smooth Member Card ───────────────────────────────────────────────────
-function MemberCard({ member, className = '' }: { member: Member; className?: string }) {
+function MemberCard({
+  member,
+  className = '',
+  priority = false,
+}: {
+  member: Member;
+  className?: string;
+  priority?: boolean;
+}) {
   const hov = useMotionValue(0);
   const sh = useSpring(hov, { stiffness: 200, damping: 26 });
   const cardScale = useTransform(sh, [0, 1], [1, 1.02]);
@@ -143,17 +151,12 @@ function MemberCard({ member, className = '' }: { member: Member; className?: st
         href={`/profile/${member.username}`}
         className="block w-full aspect-[4/4.3] relative overflow-hidden bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800/80"
       >
-        <motion.img
-          style={{ scale: imgZoom }}
-          src={
-            member.directoryPhoto
-              ? getOptimizedAvatarUrl(member.directoryPhoto, 400)
-              : member.profilePhoto
-              ? getOptimizedAvatarUrl(member.profilePhoto, 400)
-              : `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(member.name)}`
-          }
+        <DirectoryPortrait
+          url={member.directoryPhoto || member.profilePhoto}
           alt={member.name}
-          className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-[filter] duration-500 will-change-transform origin-center"
+          fallbackName={member.name}
+          imgZoom={imgZoom}
+          priority={priority}
         />
       </Link>
 
@@ -229,6 +232,7 @@ function SectionBlock({
                 key={member.id} 
                 member={member} 
                 className={positionClass}
+                priority={index < 4}
               />
             );
           })}

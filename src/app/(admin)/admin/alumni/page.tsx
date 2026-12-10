@@ -32,6 +32,7 @@ import { validateUploadFile, ACCEPT_MAP } from '@/lib/file-validation';
 import { useLenis } from 'lenis/react';
 import { formatRole } from '@/lib/rbac';
 import { getOptimizedAvatarUrl } from '@/lib/image-optimization';
+import { extractSocialUrl, resolveDirectoryPhoto } from '@/lib/alumni-sync';
 
 interface LinkedUser {
   id: string;
@@ -39,13 +40,22 @@ interface LinkedUser {
   user?: LinkedUser | null;
   name: string;
   username: string;
+  email?: string | null;
   role?: string;
+  profilePhoto?: string | null;
+  directoryPhoto?: string | null;
+  branch?: string | null;
+  batch?: string | null;
+  bio?: string | null;
+  socialLinks?: unknown;
+  memberTitle?: string | null;
 }
 
 interface AlumniItem {
   id: string;
   name: string;
   photo?: string | null;
+  effectivePhoto?: string | null;
   batch: string;
   branch: string;
   currentPosition?: string | null;
@@ -56,6 +66,8 @@ interface AlumniItem {
   email?: string | null;
   phone?: string | null;
   showSocialsToTeam?: boolean;
+  userId?: string | null;
+  user?: LinkedUser | null;
   createdAt: string;
 }
 
@@ -210,20 +222,25 @@ export default function AdminAlumniPage() {
   };
 
   const openEditModal = (alum: AlumniItem) => {
+    const linked = alum.user || null;
     setEditingAlum(alum);
     setName(alum.name);
-    setBatch(alum.batch);
-    setBranch(alum.branch);
+    setBatch(alum.batch || linked?.batch || '');
+    setBranch(alum.branch || linked?.branch || '');
     setCurrentPosition(alum.currentPosition || '');
-    setExcelsiorPosition(alum.excelsiorPosition || '');
-    setMessage(alum.message || '');
-    setLinkedin(alum.linkedin || '');
-    setInstagram(alum.instagram || '');
-    setEmail(alum.email || '');
+    setExcelsiorPosition(alum.excelsiorPosition || linked?.memberTitle || '');
+    setMessage(alum.message || linked?.bio || '');
+    setLinkedin(alum.linkedin || extractSocialUrl(linked?.socialLinks, 'linkedin') || '');
+    setInstagram(alum.instagram || extractSocialUrl(linked?.socialLinks, 'instagram') || '');
+    setEmail(alum.email || linked?.email || '');
     setPhone(alum.phone || '');
-    setPhoto(alum.photo || '');
+    setPhoto(
+      alum.photo ||
+        resolveDirectoryPhoto(null, linked?.directoryPhoto, linked?.profilePhoto) ||
+        ''
+    );
     setShowSocialsToTeam(alum.showSocialsToTeam ?? true);
-    setLinkedUser(null);
+    setLinkedUser(linked);
     setUserSearch('');
     setIsModalOpen(true);
   };
@@ -533,9 +550,12 @@ export default function AdminAlumniPage() {
                     <div className="space-y-3">
                       <div className="flex items-start gap-3.5">
                         <div className="h-11 w-11 rounded-xl bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 overflow-hidden flex items-center justify-center font-bold text-neutral-900 dark:text-white font-serif text-base shrink-0 shadow-xs">
-                          {alum.photo && alum.photo.trim() !== '' && alum.photo !== 'null' && alum.photo !== 'undefined' ? (
+                          {(alum.effectivePhoto || alum.photo) &&
+                          (alum.effectivePhoto || alum.photo)!.trim() !== '' &&
+                          (alum.effectivePhoto || alum.photo) !== 'null' &&
+                          (alum.effectivePhoto || alum.photo) !== 'undefined' ? (
                             <img
-                              src={getOptimizedAvatarUrl(alum.photo, 96)}
+                              src={getOptimizedAvatarUrl((alum.effectivePhoto || alum.photo)!, 96)}
                               alt={alum.name}
                               onError={(e) => {
                                 const fallback = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(alum.name || 'Alumnus')}`;
@@ -734,20 +754,43 @@ export default function AdminAlumniPage() {
                 {/* Photo Upload with 4:4.3 Portrait Cropper */}
                 <div className="flex items-center gap-4 p-3.5 rounded-2xl bg-neutral-50 dark:bg-[#0e0e0e] border border-neutral-200 dark:border-neutral-800">
                   <div className="h-14 w-14 rounded-2xl bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 overflow-hidden flex items-center justify-center font-bold text-neutral-400 font-serif text-xl shrink-0 shadow-xs">
-                    {photo ? (
-                      <img src={photo} alt="Alumni preview" className="h-full w-full object-cover" />
+                    {photo || resolveDirectoryPhoto(null, linkedUser?.directoryPhoto, linkedUser?.profilePhoto) ? (
+                      <img
+                        src={
+                          photo ||
+                          resolveDirectoryPhoto(
+                            null,
+                            linkedUser?.directoryPhoto,
+                            linkedUser?.profilePhoto
+                          ) ||
+                          ''
+                        }
+                        alt="Alumni preview"
+                        className="h-full w-full object-cover"
+                      />
                     ) : (
                       <GraduationCap size={22} className="text-neutral-400" />
                     )}
                   </div>
 
                   <div className="space-y-1 flex-1 min-w-0">
-                    <label
-                      htmlFor="alumni-photo-upload"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#141414] hover:bg-neutral-100 dark:hover:bg-neutral-850 text-xs font-medium text-neutral-700 dark:text-neutral-300 cursor-pointer shadow-xs transition-colors"
-                    >
-                      <span>{uploadingPhoto ? 'Uploading...' : 'Upload Photo (4:4.3)'}</span>
-                    </label>
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <label
+                        htmlFor="alumni-photo-upload"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#141414] hover:bg-neutral-100 dark:hover:bg-neutral-850 text-xs font-medium text-neutral-700 dark:text-neutral-300 cursor-pointer shadow-xs transition-colors"
+                      >
+                        <span>{uploadingPhoto ? 'Uploading...' : 'Upload Photo (4:4.3)'}</span>
+                      </label>
+                      {photo && (
+                        <button
+                          type="button"
+                          onClick={() => setPhoto('')}
+                          className="text-[11px] font-mono text-red-500 hover:underline cursor-pointer"
+                        >
+                          Remove Photo
+                        </button>
+                      )}
+                    </div>
                     <input
                       id="alumni-photo-upload"
                       type="file"
@@ -756,7 +799,7 @@ export default function AdminAlumniPage() {
                       className="hidden"
                     />
                     <p className="text-[10px] text-neutral-500 dark:text-neutral-400">
-                      Standard portrait crop for the public alumni wall
+                      Standard portrait crop for the public alumni wall (uses account photo automatically if left blank)
                     </p>
                   </div>
                 </div>
@@ -826,6 +869,30 @@ export default function AdminAlumniPage() {
                               type="button"
                               onClick={() => {
                                 setLinkedUser(user);
+                                if (!name.trim() && user.name) setName(user.name);
+                                if (!email.trim() && user.email) setEmail(user.email);
+                                if ((!branch.trim() || branch === 'CSE') && user.branch) setBranch(user.branch);
+                                if (!batch.trim() && user.batch) setBatch(user.batch);
+                                if (!message.trim() && user.bio) setMessage(user.bio);
+                                if (!excelsiorPosition.trim() && user.memberTitle) {
+                                  setExcelsiorPosition(user.memberTitle);
+                                }
+                                if (!linkedin.trim()) {
+                                  const ln = extractSocialUrl(user.socialLinks, 'linkedin');
+                                  if (ln) setLinkedin(ln);
+                                }
+                                if (!instagram.trim()) {
+                                  const ig = extractSocialUrl(user.socialLinks, 'instagram');
+                                  if (ig) setInstagram(ig);
+                                }
+                                if (!photo.trim()) {
+                                  const userPhoto = resolveDirectoryPhoto(
+                                    null,
+                                    user.directoryPhoto,
+                                    user.profilePhoto
+                                  );
+                                  if (userPhoto) setPhoto(userPhoto);
+                                }
                                 setUserSearch('');
                                 setUserMatches([]);
                               }}
