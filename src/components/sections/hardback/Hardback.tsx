@@ -195,38 +195,21 @@ export default function Hardback({
     };
   }, [sceneReady]);
 
-  // Preload remaining shelf covers in background once WebGL context is ready, prioritized outward from center
-  useEffect(() => {
-    if (!sceneReady || !books || books.length === 0) return;
-    let cancelled = false;
-    const warm = async () => {
-      const { preloadBookAssets } = await import('./hardback-textures');
-      if (!cancelled) {
-        await preloadBookAssets(books, Math.round(positionRef.current));
-        requestSceneRenderRef.current();
-      }
-    };
-    warm();
-    return () => {
-      cancelled = true;
-    };
-  }, [sceneReady, books]);
-
-  // Pre-render inside spread canvases 1 book per idle slice once shelf settles so opening any book is instant
+  // Warm the nearest spreads first, keeping the mobile working set small.
   useEffect(() => {
     if (!sceneReady || mode !== 'browsing' || !books || books.length === 0) return;
     let cancelled = false;
     let cancelIdle: (() => void) | null = null;
     import('./hardback-textures').then(({ warmInsideSpreadAssets }) => {
       if (!cancelled) {
-        cancelIdle = warmInsideSpreadAssets(books, Math.round(positionRef.current));
+        cancelIdle = warmInsideSpreadAssets(books, activeIndex, isMobile ? 3 : 5);
       }
     });
     return () => {
       cancelled = true;
       cancelIdle?.();
     };
-  }, [sceneReady, mode, books]);
+  }, [sceneReady, mode, books, activeIndex, isMobile]);
 
   // ── Open Book Flow ───────────────────────────────────────────────────────
   const openBook = useCallback((index: number) => {
@@ -674,6 +657,8 @@ export default function Hardback({
             isDark={isDark}
             isMobile={isMobile}
             isSettled={mode !== 'entering'}
+            fullyOpen={mode === 'open'}
+            activeIndex={activeIndex}
             selectedIndex={selectedIndex}
             requestRenderRef={requestSceneRenderRef}
             onSceneReady={handleSceneReady}

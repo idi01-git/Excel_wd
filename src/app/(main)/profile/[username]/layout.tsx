@@ -1,6 +1,6 @@
 // src/app/(main)/profile/[username]/layout.tsx
 import type { Metadata } from 'next';
-import { db } from '@/lib/db';
+import { readProfile } from '@/lib/profile-data';
 import { SITE_URL } from '@/lib/seo';
 
 export async function generateMetadata({
@@ -11,16 +11,7 @@ export async function generateMetadata({
   const { username } = await params;
 
   try {
-    const user = await db.user.findUnique({
-      where: { username },
-      select: {
-        name: true,
-        username: true,
-        bio: true,
-        memberTitle: true,
-        profilePhoto: true,
-      },
-    });
+    const { user } = await readProfile(username.toLowerCase());
 
     if (!user) {
       return {

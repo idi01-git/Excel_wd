@@ -4,7 +4,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { itemToBookData } from '@/lib/editors-shelf-helper';
-import { syncTop5ShelfSnapshots } from '@/lib/shelf-snapshot-generator';
+import { loadOnIntent } from '@/lib/load-on-intent';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ArrowLeft,
@@ -25,7 +25,7 @@ import {
   BookMarked,
   X,
 } from 'lucide-react';
-import { ImageCropperModal } from '@/components/ui/ImageCropperModal';
+import { ImageCropperModal, prepareCropper } from '@/components/ui/DeferredCropper';
 import { uploadImageBlob } from '@/lib/upload';
 import { validateUploadFile, ACCEPT_MAP } from '@/lib/file-validation';
 import { useLenis } from 'lenis/react';
@@ -119,6 +119,17 @@ const BADGE_PRESETS = [
 ];
 
 const ORNAMENT_PRESETS = ['— § —', '— ❦ —', '— ✦ —', '— ❖ —', '— ✤ —', '— ❧ —'];
+
+const snapshotGenerator = loadOnIntent(() => import('@/lib/shelf-snapshot-generator'));
+
+async function syncTop5ShelfSnapshots(books: ReturnType<typeof itemToBookData>[]) {
+  try {
+    const generator = await snapshotGenerator.get();
+    await generator.syncTop5ShelfSnapshots(books);
+  } catch (error) {
+    console.error('Snapshot preparation failed', error);
+  }
+}
 
 export default function AdminEditorsShelfPage() {
   const [items, setItems] = useState<ShelfItem[]>([]);
@@ -353,6 +364,7 @@ export default function AdminEditorsShelfPage() {
       setCropperRawSrc(reader.result as string);
       setIsCropperOpen(true);
     };
+    prepareCropper();
     reader.readAsDataURL(file);
     e.target.value = '';
   };
@@ -1202,7 +1214,7 @@ export default function AdminEditorsShelfPage() {
                           )}
                           <input
                             id="cover-upload"
-                            type="file"
+                            type="file" onClickCapture={prepareCropper}
                             accept={ACCEPT_MAP.COVER}
                             onChange={handleCoverUpload}
                             className="hidden"

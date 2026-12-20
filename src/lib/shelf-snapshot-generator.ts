@@ -10,15 +10,7 @@ import {
   preloadBookImage,
 } from '@/components/sections/hardback/hardback-textures';
 import { getOptimizedCoverUrl } from '@/lib/image-optimization';
-import { getBookSnapshotKey } from '@/lib/cardwall-events';
-
-const REST_ANGLE_VARIANTS = [
-  { y: -0.38, x: 0.08, z: -0.035 },
-  { y: -0.44, x: 0.1, z: -0.048 },
-  { y: -0.35, x: 0.07, z: -0.028 },
-  { y: -0.41, x: 0.09, z: -0.042 },
-  { y: -0.37, x: 0.08, z: -0.032 },
-];
+import { snapshotKey, REST_ANGLE_VARIANTS } from './shelf-performance';
 
 /**
  * Renders a single 3D book offscreen using the exact studio lighting, camera,
@@ -31,7 +23,8 @@ export async function renderShelfBookSnapshotBlob(
   if (typeof window === 'undefined') return null;
 
   if (book.coverImage) {
-    await preloadBookImage(getOptimizedCoverUrl(book.coverImage, 800));
+    const cover = await preloadBookImage(getOptimizedCoverUrl(book.coverImage, 800));
+    if (!cover.naturalWidth) return null;
   }
 
   const width = 660;
@@ -149,22 +142,19 @@ export async function renderShelfBookSnapshotBlob(
   group.add(frontMesh);
 
   scene.add(group);
-  renderer.render(scene, camera);
-
-  const blob = await new Promise<Blob | null>((resolve) => {
-    renderer.domElement.toBlob((b) => resolve(b), 'image/webp', 0.92);
-  });
-
-  backGeo.dispose();
-  pageGeo.dispose();
-  spineGeo.dispose();
-  frontGeo.dispose();
-  [...backCoverMats, ...pageBlockMats, ...frontCoverMats, ...spineWrapMats].forEach((m) =>
-    m.dispose()
-  );
-  renderer.dispose();
-
-  return blob;
+  try {
+    renderer.render(scene, camera);
+    return await new Promise<Blob | null>((resolve) => {
+      renderer.domElement.toBlob(resolve, 'image/webp', 0.92);
+    });
+  } finally {
+    for (const geometry of [backGeo, pageGeo, spineGeo, frontGeo]) geometry.dispose();
+    for (const material of [...backCoverMats, ...pageBlockMats, ...frontCoverMats, ...spineWrapMats]) {
+      material.dispose();
+    }
+    keyLight.shadow.dispose();
+    renderer.dispose();
+  }
 }
 
 /**
@@ -182,9 +172,9 @@ export async function syncTop5ShelfSnapshots(books: BookData[]): Promise<void> {
     const data = await res.json();
     if (res.ok && data.success && data.snapshots && typeof data.snapshots === 'object') {
       existingMap = data.snapshots;
-    }
+    } else return;
   } catch {
-    // Ignore read failure and rebuild map
+    return; // Never overwrite an unreadable snapshot manifest.
   }
 
   const nextMap: Record<string, string> = {};
@@ -192,14 +182,14 @@ export async function syncTop5ShelfSnapshots(books: BookData[]): Promise<void> {
 
   for (let i = 0; i < top5.length; i++) {
     const book = top5[i];
-    const key = `${getBookSnapshotKey(book)}-idx${i}`;
+    const key = snapshotKey(book, i);
     if (existingMap[key]) {
       nextMap[key] = existingMap[key];
       continue;
     }
 
     const blob = await renderShelfBookSnapshotBlob(book, i);
-    if (!blob) continue;
+    if (!blob) return;
 
     const formData = new FormData();
     formData.append('file', new File([blob], `shelf-snap-${book.id || i}.webp`, { type: 'image/webp' }));
@@ -213,10 +203,11 @@ export async function syncTop5ShelfSnapshots(books: BookData[]): Promise<void> {
         changed = true;
       }
     } catch {
-      // Ignore individual upload errors
+      return;
     }
   }
 
+  if (Object.keys(nextMap).length !== top5.length) return;
   const prevKeys = Object.keys(existingMap);
   const nextKeys = Object.keys(nextMap);
   if (!changed && prevKeys.length === nextKeys.length && prevKeys.every((k) => existingMap[k] === nextMap[k])) {

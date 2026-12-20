@@ -2,7 +2,9 @@
 // Lightweight, Three.js-free image preloader and cache shared between the
 // initial /editors-shelf shell and the lazy-loaded 3D Hardback textures module.
 
-export const BOOK_IMAGE_CACHE = new Map<string, HTMLImageElement>();
+import { RecentCache } from './shelf-performance';
+
+export const BOOK_IMAGE_CACHE = new RecentCache<HTMLImageElement>(32);
 const IN_FLIGHT_IMAGE_PROMISES = new Map<string, Promise<HTMLImageElement>>();
 
 export function getShelfCoverTargetWidth(): number {
@@ -12,14 +14,14 @@ export function getShelfCoverTargetWidth(): number {
 /**
  * Builds an array of book indices ordered outward from centerIndex
  */
-export function getCenterOutOrder(length: number, centerIndex: number): number[] {
+export function getCenterOutOrder(length: number, centerIndex: number, limit = length): number[] {
   const clampedCenter = Math.max(0, Math.min(Math.max(0, length - 1), centerIndex));
   const order: number[] = [];
-  if (length <= 0) return order;
+  if (length <= 0 || limit <= 0) return order;
   order.push(clampedCenter);
-  for (let offset = 1; offset < length; offset++) {
+  for (let offset = 1; offset < length && order.length < limit; offset++) {
     if (clampedCenter + offset < length) order.push(clampedCenter + offset);
-    if (clampedCenter - offset >= 0) order.push(clampedCenter - offset);
+    if (order.length < limit && clampedCenter - offset >= 0) order.push(clampedCenter - offset);
   }
   return order;
 }
@@ -53,6 +55,7 @@ export function preloadBookImage(
     if (src.startsWith('http://') || src.startsWith('https://')) {
       img.crossOrigin = 'anonymous';
     }
+    img.decoding = "async";
     let settled = false;
     const onDone = async () => {
       if (settled) return;

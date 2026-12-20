@@ -1,6 +1,6 @@
 // src/app/(main)/events/[slug]/layout.tsx
 import type { Metadata } from 'next';
-import { db } from '@/lib/db';
+import { readEvent } from '@/lib/detail-data';
 import { SITE_URL, generateEventSchema } from '@/lib/seo';
 import JsonLd from '@/components/seo/JsonLd';
 
@@ -12,9 +12,7 @@ export async function generateMetadata({
   const { slug } = await params;
 
   try {
-    const event = await db.event.findUnique({
-      where: { slug },
-    });
+    const event = await readEvent(slug);
 
     if (!event) {
       return {
@@ -80,9 +78,7 @@ export default async function EventDetailLayout({
 
   let schemaData = null;
   try {
-    const event = await db.event.findUnique({
-      where: { slug },
-    });
+    const event = await readEvent(slug);
 
     if (event) {
       schemaData = generateEventSchema({

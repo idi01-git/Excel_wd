@@ -1,3 +1,4 @@
+import { revalidatePublicContent } from '@/lib/public-cache';
 // src/app/api/admin/library/route.ts
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -91,6 +92,7 @@ export async function POST(req: Request) {
       },
     });
 
+    revalidatePublicContent('library');
     return NextResponse.json({ success: true, book });
   } catch (error: unknown) {
     console.error('Add book error:', error);

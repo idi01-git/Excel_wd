@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import Link from "next/link";
 import gsap from "gsap";
+import { centerCard } from "@/lib/card-landing";
 import { useLenis } from "lenis/react";
 import { getOptimizedCardwallCoverUrl } from "@/lib/image-optimization";
 import {
@@ -59,17 +60,10 @@ interface ViewConfig {
 
 interface DetailState {
   idx: number;
-  sourceRect: { left: number; top: number; width: number; height: number };
-  sourceLayoutCenter: { x: number; y: number };
-  sourceTilt: { topView: number; baseRotY: number };
-  sourcePhysics: { lift: number; rotX: number; rotZ: number };
   sourceZ: number;
   sourcePerspective: number;
   sourceOriginViewportX: number;
   sourceOriginViewportY: number;
-  sectionOffsetLeft: number;
-  sectionOffsetTop: number;
-  clickTime: number;
 }
 
 interface CardPhysicsState {
@@ -383,16 +377,6 @@ const LANDING = {
   wrapperPerspective: 1990,
   wrapperOriginXpct: -61,
   wrapperOriginYpct: 200,
-  wrapperWidth: 100,
-  wrapperHeight: 251,
-  wrapperCenterXvw: 20.5,
-  wrapperCenterYvh: 53.5,
-};
-
-const LANDING_MOBILE = {
-  ...LANDING,
-  wrapperCenterXvw: 50,
-  wrapperCenterYvh: 22.5,
 };
 
 function pickDefaultCfg(): ViewConfig {
@@ -471,6 +455,7 @@ function CardFace({
       {optimizedImg && (
         <>
           <img
+            crossOrigin={optimizedImg.startsWith("https://res.cloudinary.com/") ? "anonymous" : undefined}
             src={optimizedImg}
             alt={card.title}
             decoding="async"
@@ -716,7 +701,7 @@ function CardDetail({
   const backdropRef = useRef<HTMLDivElement>(null);
   const chromeRootRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const flightRef = useRef<gsap.core.Timeline | null>(null);
   const infoRootRef = useRef<HTMLDivElement>(null);
   const closingRef = useRef(false);
   const entrancePlayedRef = useRef(false);
@@ -724,8 +709,8 @@ function CardDetail({
   const paletteId = detail.idx % PALETTE.length;
 
   const isMobile = typeof window !== "undefined" && window.innerWidth <= MOBILE_BREAKPOINT;
-  const landing = isMobile ? LANDING_MOBILE : LANDING;
-  const scaleTarget = isMobile ? DETAIL_SCALE_MOBILE : DETAIL_SCALE;
+  const landing = LANDING;
+
 
   const perspStateRef = useRef({
     deckPerspective: detail.sourcePerspective,
@@ -734,6 +719,7 @@ function CardDetail({
     slotPerspective: T0_WRAPPER_PERSPECTIVE,
     slotOriginXpct: 50,
     slotOriginYpct: 50,
+    progress: 0,
     slotTranslateX: 0,
     slotTranslateY: 0,
   });
@@ -763,6 +749,7 @@ function CardDetail({
   const close = useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
+    flightRef.current?.kill();
 
     const flipEl = slotEl?.querySelector("[data-card-flip]") as HTMLElement | null;
     const scaleEl = slotEl?.querySelector("[data-card-scale]") as HTMLElement | null;
@@ -776,6 +763,8 @@ function CardDetail({
         onClose();
       },
     });
+
+    flightRef.current = tl;
 
     // 1. Modal UI fades out (exact reverse of entrance bloom)
     if (infoItems && infoItems.length > 0) {
@@ -811,17 +800,6 @@ function CardDetail({
           scale: 0.94,
           y: 15,
           duration: 0.35,
-          ease: "power2.in",
-        },
-        0
-      );
-    }
-    if (iframeRef.current) {
-      tl.to(
-        iframeRef.current,
-        {
-          opacity: 0,
-          duration: 0.3,
           ease: "power2.in",
         },
         0
@@ -1060,7 +1038,7 @@ function CardDetail({
 
   // Entrance timeline on modal mount — layout effect so initial hidden states apply BEFORE paint
   useLayoutEffect(() => {
-    if (entrancePlayedRef.current || !slotEl) return;
+    if (entrancePlayedRef.current || !slotEl || !deckPerspectiveEl || !boxRef.current) return;
     entrancePlayedRef.current = true;
 
     const flipEl = slotEl.querySelector("[data-card-flip]") as HTMLElement | null;
@@ -1070,23 +1048,74 @@ function CardDetail({
     const shadowEl = shadowEls[detail.idx];
     const infoItems = infoRootRef.current?.querySelectorAll("[data-detail-reveal]");
 
-    const targetLayoutCx = (landing.wrapperCenterXvw / 100) * window.innerWidth;
-    const targetLayoutCy = (landing.wrapperCenterYvh / 100) * window.innerHeight;
-    const sourceLayoutCenterViewportX = detail.sectionOffsetLeft + detail.sourceLayoutCenter.x;
-    const sourceLayoutCenterViewportY = detail.sectionOffsetTop + detail.sourceLayoutCenter.y;
-    const flightDx = targetLayoutCx - sourceLayoutCenterViewportX;
-    const flightDy = targetLayoutCy - sourceLayoutCenterViewportY;
+    const panel = boxRef.current;
+    const deck = deckPerspectiveEl;
+    const entrance = entranceEls[detail.idx];
+    // A click can land during the hero entrance. Settle only this wrapper so
+    // its original stagger cannot move the card after the detail flight ends.
+    if (entrance) {
+      gsap.killTweensOf(entrance);
+      gsap.set(entrance, { x: 0, y: 0, rotation: 0, scale: 1, opacity: 1 });
+    }
+
+    const measureLanding = () => {
+      const mobile = window.innerWidth < MOBILE_BREAKPOINT;
+      const scale = mobile ? DETAIL_SCALE_MOBILE : DETAIL_SCALE;
+      const state = perspStateRef.current;
+      const saved = { ...state };
+      const transforms = [panel, flipEl, scaleEl, cardPhysicsEl].map(el => el?.style.transform);
+      // Measure the final pose before paint. No layout reads in the frame loop.
+      panel.style.transform = "none";
+      if (flipEl) flipEl.style.transform = "rotateY(360deg)";
+      if (scaleEl) scaleEl.style.transform = "scale(" + scale + ")";
+      if (cardPhysicsEl) cardPhysicsEl.style.transform = "none";
+      const bounds = panel.getBoundingClientRect();
+      const deckBounds = deck.getBoundingClientRect();
+      Object.assign(state, {
+        deckPerspective: landing.overlayPerspective,
+        deckOriginX: landing.overlayOriginXpx,
+        deckOriginY: landing.overlayOriginYpx,
+        slotPerspective: landing.wrapperPerspective,
+        slotOriginXpct: landing.wrapperOriginXpct,
+        slotOriginYpct: landing.wrapperOriginYpct,
+        slotTranslateX: bounds.left + bounds.width / 2 - deckBounds.left - slotEl.offsetLeft - slotEl.offsetWidth / 2,
+        slotTranslateY: bounds.top + bounds.height / 2 - deckBounds.top - slotEl.offsetTop - slotEl.offsetHeight / 2,
+      });
+      applyPerspState();
+      const correction = centerCard(bounds, (frontFaceEl ?? slotEl).getBoundingClientRect(),
+        state.deckPerspective, detail.sourceZ);
+      const target = { x: state.slotTranslateX + correction.x, y: state.slotTranslateY + correction.y, scale };
+      Object.assign(state, saved);
+      applyPerspState();
+      [panel, flipEl, scaleEl, cardPhysicsEl].forEach((el, i) => {
+        if (el) el.style.transform = transforms[i] ?? "";
+      });
+      return target;
+    };
+    let target = measureLanding();
+    const scaleTween = scaleEl ? gsap.fromTo(scaleEl, { scale: 1 }, {
+      scale: () => target.scale, duration: 0.95, ease: "power3.inOut", paused: true,
+    }) : null;
+    const positionCard = () => {
+      const state = perspStateRef.current;
+
+      state.slotTranslateX = target.x * state.progress;
+      state.slotTranslateY = target.y * state.progress;
+      applyPerspState();
+    };
 
     if (flipEl) gsap.set(flipEl, { transformOrigin: "50% 50%", rotationY: 0 });
     if (scaleEl) gsap.set(scaleEl, { transformOrigin: "50% 50%", scale: 1 });
     if (boxRef.current) gsap.set(boxRef.current, { opacity: 0, scale: 0.94, y: 20 });
     if (backdropRef.current) gsap.set(backdropRef.current, { opacity: 0 });
-    if (iframeRef.current) gsap.set(iframeRef.current, { opacity: 0 });
+
     if (infoItems) gsap.set(infoItems, { opacity: 0, y: 28, filter: "blur(10px)" });
 
     applyPerspState();
 
     const tl = gsap.timeline();
+    flightRef.current = tl;
+    if (scaleTween) tl.add(scaleTween.play(), 0);
 
     // 1. Immediate backdrop bloom & ambient transition
     if (backdropRef.current) {
@@ -1147,9 +1176,7 @@ function CardDetail({
     if (flipEl) {
       tl.to(flipEl, { rotationY: 360, duration: 0.95, ease: "power3.inOut" }, 0);
     }
-    if (scaleEl) {
-      tl.to(scaleEl, { scale: scaleTarget, duration: 0.95, ease: "power3.inOut" }, 0);
-    }
+
     if (frontFaceEl) {
       tl.to(frontFaceEl, { boxShadow: DETAIL_SHADOW, duration: 0.95, ease: "power3.inOut" }, 0);
     }
@@ -1162,21 +1189,17 @@ function CardDetail({
         slotPerspective: landing.wrapperPerspective,
         slotOriginXpct: landing.wrapperOriginXpct,
         slotOriginYpct: landing.wrapperOriginYpct,
-        slotTranslateX: flightDx,
-        slotTranslateY: flightDy,
+        progress: 1,
         duration: 0.95,
         ease: "power3.inOut",
-        onUpdate: applyPerspState,
+        onUpdate: positionCard,
       },
       0
     );
 
     // 6. Glass container & gradient colorflow background bloom in behind the card
     if (boxRef.current) {
-      tl.to(boxRef.current, { opacity: 1, scale: 1, y: 0, duration: 0.65, ease: "power3.out" }, 0.3);
-    }
-    if (iframeRef.current) {
-      tl.to(iframeRef.current, { opacity: 1, duration: 0.6, ease: "power2.out" }, 0.35);
+      tl.to(boxRef.current, { opacity: 1, scale: 1, y: 0, duration: 0.65, ease: "power3.out" }, 0);
     }
 
     // 7. Editorial info items reveal smoothly with upward glide and blur unmasking
@@ -1194,7 +1217,33 @@ function CardDetail({
         0.4
       );
     }
-  }, [slotEl, otherEntrances, detail, landing, scaleTarget, cardEls, shadowEls, applyPerspState]);
+
+    let frame = 0;
+    const realign = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (closingRef.current) return;
+        const previousScale = target.scale;
+        target = measureLanding();
+        if (scaleTween && target.scale !== previousScale) {
+          const progress = scaleTween.progress();
+          scaleTween.invalidate().progress(progress);
+        }
+        positionCard();
+      });
+    };
+    const observer = new ResizeObserver(realign);
+    observer.observe(panel);
+    observer.observe(deck);
+    window.addEventListener("resize", realign);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", realign);
+      cancelAnimationFrame(frame);
+      flightRef.current?.kill();
+      entrancePlayedRef.current = false;
+    };
+  }, [slotEl, detail, cardEls, shadowEls, entranceEls, deckPerspectiveEl, applyPerspState]);
 
   return (
     <>
@@ -1226,7 +1275,10 @@ function CardDetail({
                      md:h-auto md:w-[calc(50vw-60px)]"
           style={{
             background:
-              "linear-gradient(150deg, color-mix(in oklab, var(--foreground) 6%, transparent) 0%, color-mix(in oklab, var(--foreground) 2%, transparent) 100%)",
+              "radial-gradient(ellipse at 22% 40%, #ffe5fd 0%, transparent 49%), " +
+              "radial-gradient(ellipse at 55% 28%, #b9f2ff 0%, transparent 62%), " +
+              "radial-gradient(ellipse at 35% 95%, #f9eac9 0%, transparent 49%), " +
+              "linear-gradient(130deg, #df98c6, #baddff 60%, #9273d6)",
             boxShadow: [
               "inset 0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent)",
               "0 40px 80px -30px rgba(0,0,0,0.35)",
@@ -1236,13 +1288,13 @@ function CardDetail({
           onClick={(e) => e.stopPropagation()}
         >
           <iframe
-            ref={iframeRef}
+            onLoad={(event) => { event.currentTarget.style.opacity = "1"; }}
             title="Gradient backdrop"
             src={COLORFLOW_EMBED_URLS[paletteId % 4]}
             loading="eager"
             aria-hidden
             className="pointer-events-none absolute inset-0 h-full w-full"
-            style={{ border: 0, opacity: 0 }}
+            style={{ border: 0, opacity: 0, transition: "opacity 350ms ease-out" }}
           />
           <div
             aria-hidden
@@ -1509,7 +1561,6 @@ export default function Cardwall({
   }, [visibleCards]);
 
   const centersRef = useRef<Array<{ x: number; y: number }>>([]);
-  const layoutCentersRef = useRef<Array<{ x: number; y: number }>>([]);
   const ribbonRef = useRef<{ x0: number; y0: number; dx: number; dy: number; len2: number }>({
     x0: 0,
     y0: 0,
@@ -1568,14 +1619,13 @@ export default function Cardwall({
     const ey = (cfg.endY / 100) * vh;
 
     const layout = visibleCards.map((_, i) => {
-      const t = i / (visibleCards.length - 1);
+      const t = i / Math.max(1, visibleCards.length - 1);
       return {
         x: sx + t * (ex - sx),
         y: sy + t * (ey - sy),
       };
     });
 
-    layoutCentersRef.current = layout;
     setCenters((prev) => {
       if (prev.length === layout.length && prev[0] && layout[0]) {
         const dx = Math.abs(prev[0].x - layout[0].x);
@@ -1589,7 +1639,7 @@ export default function Cardwall({
     const originY = (cfg.originY / 100) * vh;
     const p = cfg.perspective;
     const projected = layout.map((c, i) => {
-      const t = i / (visibleCards.length - 1);
+      const t = i / Math.max(1, visibleCards.length - 1);
       const z = cfg.zNear + t * (cfg.zFar - cfg.zNear);
       const scale = p / (p - z);
       return {
@@ -1633,7 +1683,7 @@ export default function Cardwall({
     let timer: NodeJS.Timeout;
 
     function onResize() {
-      if (!entranceSettledRef.current) return;
+      if (!entranceSettledRef.current || lockedIdxRef.current !== null) return;
       const wantMobile = window.innerWidth <= MOBILE_BREAKPOINT;
       if (!wantMobile) {
         setMobileBakedUrl(null);
@@ -1658,7 +1708,7 @@ export default function Cardwall({
 
       clearTimeout(timer);
       timer = setTimeout(() => {
-        measure();
+        if (lockedIdxRef.current === null) measure();
       }, 120);
     }
 
@@ -1937,6 +1987,9 @@ export default function Cardwall({
     requestAnimationFrame(buildTimeline);
   }, [startEntrance]);
 
+  const pendingPointer = useRef<{ clientX: number; clientY: number } | null>(null);
+  const wakePhysics = useRef<(() => void) | null>(null);
+
   // Physics animation loop (rAF) with delta clamping & micro-thresholding.
   // Sleeps completely during preloader/entrance and stays disabled on mobile;
   // parked via IntersectionObserver while scrolled out of view.
@@ -1961,6 +2014,33 @@ export default function Cardwall({
       lastT = now;
 
       const cursor = cursorRef.current;
+      // Read the latest pointer and all transformed bounds before writing styles.
+      const point = pendingPointer.current;
+      pendingPointer.current = null;
+      if (point && sectionRef.current && lockedIdxRef.current === null) {
+        const rect = sectionRef.current.getBoundingClientRect();
+        cursor.x = point.clientX - rect.left;
+        cursor.y = point.clientY - rect.top;
+
+        const hit = document.elementFromPoint(point.clientX, point.clientY);
+        const cardEl = hit?.closest("[data-card-index]") as HTMLElement | null;
+
+        if (cardEl) {
+          const hitIdx = Number(cardEl.dataset.cardIndex);
+          cursor.active = true;
+          cursor.hitIdx = hitIdx;
+
+          const r = cardEl.getBoundingClientRect();
+          const next = frontFaceRefs.current[hitIdx + 1];
+          cursor.stripStart = r.left - rect.left;
+          cursor.stripEnd = next
+            ? next.getBoundingClientRect().left - rect.left
+            : r.right - rect.left;
+        } else {
+          cursor.active = false;
+          cursor.hitIdx = -1;
+        }
+      }
       const proj = centersRef.current;
 
       let fracFocus = 0;
@@ -1971,12 +2051,12 @@ export default function Cardwall({
       }
 
       if (lockedIdxRef.current !== null) {
-        animId = requestAnimationFrame(tick);
+        running = false;
         return;
       }
 
+      let moving = false;
       for (let i = 0; i < visibleCards.length; i++) {
-        if (lockedIdxRef.current === i) continue;
 
         const s = physicsStates.current[i];
         const center = proj[i] || { x: 0, y: 0 };
@@ -2017,6 +2097,12 @@ export default function Cardwall({
         const targetGlow = Math.min(1, Math.abs(s.lift) / LIFT_MAX);
         s.glow += (targetGlow - s.glow) * 0.15 * dt;
 
+        // Park only once every channel has settled below displayed precision.
+        moving ||= Math.abs(s.lift - targetLift) > 0.001 || Math.abs(s.velLift) > 0.001 ||
+          Math.abs(s.rotX - targetRotX) > 0.001 || Math.abs(s.velRotX) > 0.001 ||
+          Math.abs(s.rotZ - targetRotZ) > 0.001 || Math.abs(s.velRotZ) > 0.001 ||
+          Math.abs(s.glow - targetGlow) > 0.0001;
+
         // Skip DOM writes if values have settled and cursor is idle
         if (!cursor.active && Math.abs(s.lift) < 0.01 && Math.abs(s.velLift) < 0.01) {
           continue;
@@ -2037,11 +2123,12 @@ export default function Cardwall({
         shadow.style.transform = `translateY(${(10 + l * 0.12).toFixed(2)}px) scale(${(1 + l * 0.004).toFixed(3)}, ${(0.7 + l * 0.002).toFixed(3)})`;
       }
 
-      animId = requestAnimationFrame(tick);
+      if (moving) animId = requestAnimationFrame(tick);
+      else running = false;
     };
 
     const start = () => {
-      if (running || !entranceSettledRef.current) return;
+      if (running || !inView || lockedIdxRef.current !== null || !entranceSettledRef.current) return;
       if (typeof window !== "undefined" && window.innerWidth <= MOBILE_BREAKPOINT) return;
       running = true;
       lastT = performance.now();
@@ -2053,6 +2140,7 @@ export default function Cardwall({
       cancelAnimationFrame(animId);
     };
 
+    wakePhysics.current = start;
     const cancelSettled = onCardwallSettled(() => {
       if (inView) start();
     }, 7000);
@@ -2071,6 +2159,7 @@ export default function Cardwall({
     if (entranceSettledRef.current) start();
 
     return () => {
+      wakePhysics.current = null;
       stop();
       cancelSettled();
       visibilityObserver.disconnect();
@@ -2090,31 +2179,13 @@ export default function Cardwall({
       return;
     }
 
-    const rect = sectionRef.current.getBoundingClientRect();
-    cursorRef.current.x = e.clientX - rect.left;
-    cursorRef.current.y = e.clientY - rect.top;
-
-    const hit = document.elementFromPoint(e.clientX, e.clientY);
-    const cardEl = hit?.closest("[data-card-index]") as HTMLElement | null;
-
-    if (cardEl) {
-      const hitIdx = Number(cardEl.dataset.cardIndex);
-      cursorRef.current.active = true;
-      cursorRef.current.hitIdx = hitIdx;
-
-      const r = cardEl.getBoundingClientRect();
-      const next = document.querySelector(`[data-card-index="${hitIdx + 1}"]`);
-      cursorRef.current.stripStart = r.left - rect.left;
-      cursorRef.current.stripEnd = next
-        ? next.getBoundingClientRect().left - rect.left
-        : r.right - rect.left;
-    } else {
-      cursorRef.current.active = false;
-      cursorRef.current.hitIdx = -1;
-    }
+    pendingPointer.current = { clientX: e.clientX, clientY: e.clientY };
+    wakePhysics.current?.();
   };
 
   const handlePointerLeave = () => {
+    pendingPointer.current = null;
+    wakePhysics.current?.();
     cursorRef.current.active = false;
     cursorRef.current.hitIdx = -1;
     cursorRef.current.x = -9999;
@@ -2131,7 +2202,6 @@ export default function Cardwall({
     ) {
       return;
     }
-    const tClick = performance.now();
     const hit = document.elementFromPoint(e.clientX, e.clientY);
     const slot = hit?.closest("[data-card-index]") as HTMLElement | null;
     if (!slot) return;
@@ -2140,6 +2210,7 @@ export default function Cardwall({
     lenis?.stop();
 
     const idx = Number(slot.dataset.cardIndex);
+    pendingPointer.current = null;
     lockedIdxRef.current = idx;
     cursorRef.current.active = false;
 
@@ -2149,10 +2220,6 @@ export default function Cardwall({
       deckPerspectiveRef.current.style.zIndex = "";
     }
 
-    const slotEl = slotRefs.current[idx];
-
-    const s = physicsStates.current[idx];
-    const sourcePhysics = { lift: s.lift, rotX: s.rotX, rotZ: s.rotZ };
 
     // Reset all cards' physics state & ease non-clicked cards back to rest so
     // neighboring cards don't reappear frozen in a lifted pose when closing.
@@ -2180,33 +2247,32 @@ export default function Cardwall({
       }
     });
 
-    const r = slot.getBoundingClientRect();
-    const t = idx / (visibleCards.length - 1);
+    const t = idx / Math.max(1, visibleCards.length - 1);
     const zOff = cfg.zNear + t * (cfg.zFar - cfg.zNear);
 
     const sectRect = sectionRef.current.getBoundingClientRect();
-    const sourceOriginViewportX = sectRect.left + (cfg.originX / 100) * sectRect.width;
-    const sourceOriginViewportY = sectRect.top + (cfg.originY / 100) * sectRect.height;
+    const sourceOriginViewportX = (cfg.originX / 100) * sectRect.width;
+    const sourceOriginViewportY = (cfg.originY / 100) * sectRect.height;
 
     setDetail({
       idx,
-      sourceRect: { left: r.left, top: r.top, width: r.width, height: r.height },
-      sourceLayoutCenter: layoutCentersRef.current[idx] || { x: 0, y: 0 },
-      sourceTilt: { topView: cfg.topView, baseRotY: cfg.baseRotY },
-      sourcePhysics,
       sourceZ: zOff,
       sourcePerspective: cfg.perspective,
       sourceOriginViewportX,
       sourceOriginViewportY,
-      sectionOffsetLeft: sectRect.left,
-      sectionOffsetTop: sectRect.top,
-      clickTime: tClick,
     });
   };
 
   const handleCloseDetail = () => {
     lockedIdxRef.current = null;
+    wakePhysics.current?.();
     setDetail(null);
+    if (deckPerspectiveRef.current) {
+      deckPerspectiveRef.current.style.perspective = cfg.perspective + "px";
+      deckPerspectiveRef.current.style.perspectiveOrigin = cfg.originX + "% " + cfg.originY + "%";
+    }
+    setCfg(prev => [DEFAULT_CFG, DEFAULT_CFG_COMPACT_PC, DEFAULT_CFG_MOBILE].includes(prev) ? pickDefaultCfg() : prev);
+    measure();
     restoreChromeFromModal();
     // Reset the opened card's elevated stacking
     cardRefs.current.forEach((el) => {
@@ -2329,7 +2395,7 @@ export default function Cardwall({
           if (cfg === DEFAULT_CFG_MOBILE && offscreenCards[i]) {
             return null;
           }
-          const t = i / (visibleCards.length - 1);
+          const t = i / Math.max(1, visibleCards.length - 1);
           const zOffset = cfg.zNear + t * (cfg.zFar - cfg.zNear);
           const left = center.x - CARD_W / 2;
           const top = center.y - CARD_H / 2;

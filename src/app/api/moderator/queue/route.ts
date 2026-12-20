@@ -13,7 +13,9 @@ export async function GET() {
       where: {
         status: PublicationStatus.PENDING,
       },
-      include: {
+      select: {
+        id: true, title: true, category: true, coverImage: true, updatedAt: true,
+        authorName: true, authorNote: true,
         author: {
           select: {
             id: true,

@@ -1,3 +1,4 @@
+import { revalidatePublicContent } from '@/lib/public-cache';
 // src/app/api/admin/library/issue-requests/[id]/route.ts
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -150,6 +151,7 @@ export async function PATCH(
       );
     }
 
+    revalidatePublicContent('library');
     return NextResponse.json({ success: true, request: updated });
   } catch (error: any) {
     console.error('Update issue request status error:', error);

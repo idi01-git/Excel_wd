@@ -61,7 +61,7 @@ export default function Footer() {
   const [groups, setGroups] = useState([{ heading: 'Explore', links: EXPLORE_LINKS }, { heading: 'Community', links: COMMUNITY_LINKS }]);
   useEffect(() => {
     const loadSettings = () => {
-      void fetch('/api/site-settings')
+      void fetch('/api/site-settings?section=footer')
         .then((response) => response.json())
         .then((data) => {
           const saved = data.settings?.['footer.links'];

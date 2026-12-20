@@ -13,7 +13,7 @@ import {
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { Eyebrow, FadeUp, RevealWords, EASE } from '@/components/home/primitives';
 import { RevealButton } from '@/components/ui/RevealButton';
-import { getOptimizedGalleryUrl, getOptimizedThumbnailUrl } from '@/lib/image-optimization';
+import { getResponsiveImageProps, getOptimizedGalleryUrl, getOptimizedThumbnailUrl } from '@/lib/image-optimization';
 
 export interface GalleryItem {
   id: string;
@@ -38,15 +38,16 @@ function wallColumns(n: number) {
   return 'columns-1 sm:columns-2 lg:columns-3';
 }
 
-export default function GalleryShowcase() {
-  const [items, setItems] = useState<GalleryItem[]>([]);
-  const [loading, setLoading] = useState(true);
+export default function GalleryShowcase({ initialItems }: { initialItems?: GalleryItem[] }) {
+  const [items, setItems] = useState<GalleryItem[]>(initialItems ?? []);
+  const [loading, setLoading] = useState(!initialItems);
   const [displayLimit, setDisplayLimit] = useState(10);
   const [loadingMore, setLoadingMore] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const reduce = useReducedMotion();
 
   useEffect(() => {
+    if (initialItems) return;
     const fetchGallery = async () => {
       try {
         const res = await fetch('/api/community/gallery');
@@ -61,7 +62,7 @@ export default function GalleryShowcase() {
       }
     };
     fetchGallery();
-  }, []);
+  }, [initialItems]);
 
   const visible = items.slice(0, displayLimit);
   const hasMore = displayLimit < items.length;
@@ -308,9 +309,11 @@ function GalleryTile({
             />
           ) : (
             <motion.img
-              src={getOptimizedGalleryUrl(item.url, 800)}
+              {...getResponsiveImageProps(item.url, 800, {}, '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 420px')}
               alt={item.caption || 'Gallery archive photo'}
-              loading="lazy"
+              loading={index < 3 ? 'eager' : 'lazy'}
+              fetchPriority={index === 0 ? 'high' : 'auto'}
+              decoding="async"
               animate={{
                 scale: isHovered && !reduce ? 1.075 : 1.0,
                 filter: isHovered ? 'contrast(104%) brightness(102%)' : 'contrast(100%) brightness(100%)',

@@ -1,10 +1,14 @@
+import { unstable_cache } from 'next/cache';
 // src/app/api/library/route.ts
 import { NextResponse } from 'next/server';
+import { readLibraryCatalog } from '@/lib/library-catalog';
 import { db } from '@/lib/db';
 import { BookAvailabilityStatus, Language } from '@prisma/client';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+
+const catalog = unstable_cache(readLibraryCatalog, ['library-list-v1'], { tags: ['library'], revalidate: 60 });
 
 export async function GET(req: Request) {
   try {
@@ -18,6 +22,14 @@ export async function GET(req: Request) {
     const page = parseInt(searchParams.get('page') || '1');
     const limit = parseInt(searchParams.get('limit') || '200');
     const skip = (page - 1) * limit;
+
+    if (page === 1 && limit === 200 && !search && !genre && !language && !availability && sort === 'title') {
+      const books = await catalog();
+      const total = books.length < limit ? books.length : await db.book.count();
+      return NextResponse.json({
+        success: true, books, pagination: { total, page, limit, pages: Math.ceil(total / limit) },
+      }, { headers: { 'Cache-Control': 'public, max-age=0, must-revalidate' } });
+    }
 
     const whereClause: any = {};
 

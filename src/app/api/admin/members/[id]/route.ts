@@ -4,7 +4,14 @@ import { MemberSection, Role } from '@prisma/client';
 import { requirePermission } from '@/lib/api-auth';
 import { recordAuditEvent } from '@/lib/audit';
 
-import { deleteImageByUrl } from '@/lib/cloudinary';
+import { releaseDirectoryPhoto } from '@/lib/directory-photo-cleanup';
+import { revalidatePath } from 'next/cache';
+
+const memberFields = {
+  id: true, name: true, username: true, role: true, memberSection: true, memberTitle: true,
+  branch: true, batch: true, rollNumber: true, directoryPhoto: true, displayOrder: true,
+  showSocialLinks: true, profilePhoto: true,
+} as const;
 
 const STAFF_ROLES = [
   Role.COORDINATOR,
@@ -23,48 +30,43 @@ async function updateMember(req: Request, id: string, actorId: string) {
     return NextResponse.json({ error: 'Invalid member section' }, { status: 400 });
   }
 
-  const title = memberTitle === undefined ? undefined : String(memberTitle).trim();
+  const title = memberTitle === undefined ? undefined : String(memberTitle ?? '').trim();
   if (title && title.length > 60) {
     return NextResponse.json({ error: 'Member title must be 60 characters or fewer' }, { status: 400 });
   }
 
-  const existing = await db.user.findUnique({
-    where: { id },
-    select: { directoryPhoto: true },
-  });
-
   const nextPhoto = directoryPhoto === undefined ? undefined : (directoryPhoto ? String(directoryPhoto).trim() : null);
 
-  if (nextPhoto !== undefined && nextPhoto !== existing?.directoryPhoto && existing?.directoryPhoto) {
-    await deleteImageByUrl(existing.directoryPhoto);
-  }
+  const existing = nextPhoto === undefined ? null : await db.user.findUnique({
+    where: { id }, select: { directoryPhoto: true },
+  });
 
   const parsedOrder = displayOrder !== undefined ? (Number.isFinite(Number(displayOrder)) ? Number(displayOrder) : 0) : undefined;
 
-  let updated: any;
+  let updated;
   try {
     updated = await db.user.update({
+      select: memberFields,
       where: { id },
       data: {
         memberSection: memberSection === undefined ? undefined : (memberSection ? memberSection as MemberSection : null),
         memberTitle: title === undefined ? undefined : title || null,
-        branch: branch === undefined ? undefined : String(branch).trim() || null,
-        batch: batch === undefined ? undefined : String(batch).trim() || null,
+        branch: branch === undefined ? undefined : String(branch ?? '').trim() || null,
+        batch: batch === undefined ? undefined : String(batch ?? '').trim() || null,
         rollNumber: rollNumber === undefined ? undefined : (rollNumber ? String(rollNumber).trim().toUpperCase() : null),
+        displayOrder: parsedOrder,
         directoryPhoto: nextPhoto,
         showSocialLinks: showSocialLinks === undefined ? undefined : Boolean(showSocialLinks),
       },
     });
-    if (parsedOrder !== undefined) {
-      await db.$executeRawUnsafe(
-        `UPDATE "User" SET "displayOrder" = ${Number(parsedOrder)} WHERE "id" = '${id.replace(/'/g, "''")}'`
-      );
-    }
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Update member error:', err);
     return NextResponse.json({ error: 'Failed to update member' }, { status: 500 });
   }
 
+  await releaseDirectoryPhoto(existing?.directoryPhoto, updated.directoryPhoto);
+  revalidatePath('/community/members');
+  revalidatePath('/community/alumni');
   await recordAuditEvent({
     actorId,
     action: 'MEMBER_UPDATE',
@@ -106,10 +108,12 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     }
 
     const updated = await db.user.update({
+      select: memberFields,
       where: { id },
       data: { role: Role.VISITOR, memberSection: null, memberTitle: null },
     });
 
+    revalidatePath('/community/members');
     await recordAuditEvent({
       actorId: session.user.id,
       action: 'MEMBER_REMOVE',

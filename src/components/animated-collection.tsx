@@ -33,7 +33,7 @@ import { useSession } from "next-auth/react";
 import { useLenis } from "lenis/react";
 import { InteractionButton } from "@/components/ui/interaction-button";
 import { LoginPromptModal } from "@/components/auth/LoginPromptModal";
-import { getOptimizedAvatarUrl, getOptimizedCoverUrl } from "@/lib/image-optimization";
+import { getOptimizedAvatarUrl, getOptimizedCoverUrl, getResponsiveImageProps } from "@/lib/image-optimization";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -537,12 +537,14 @@ function ExpandedPanel({
 // ─── Unified Publication Item (Layout Morphing) ────────────────────────────────
 
 function UnifiedPublicationItem({
+  priority,
   pub,
   engagement,
   view,
 }: {
   pub: PublicationItem;
   engagement: ReturnType<typeof usePreviewInteractions>;
+  priority: boolean;
   view: ViewMode;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -591,10 +593,7 @@ function UnifiedPublicationItem({
       rectRef.current = cardRef.current.getBoundingClientRect();
     }
     isHovered.set(1);
-    if (pub?.slug) {
-      fetch(`/api/publications/${pub.slug}`).catch(() => {});
-      fetch(`/api/publications/${pub.slug}/comments?limit=3&sort=new`).catch(() => {});
-    }
+
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
@@ -681,7 +680,14 @@ function UnifiedPublicationItem({
             <motion.img
               layout
               layoutId={`${layoutId}-img`}
-              src={coverSrc(pub)}
+              {...(pub.coverImage ? getResponsiveImageProps(pub.coverImage, 800, {},
+                view === 'list'
+                  ? '(max-width: 639px) 112px, (max-width: 767px) 144px, (max-width: 1152px) 33vw, 365px'
+                  : '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 360px'
+              ) : { src: coverSrc(pub) })}
+              loading={priority ? 'eager' : 'lazy'}
+              fetchPriority={priority ? 'high' : 'auto'}
+              decoding="async"
               alt={pub.title}
               className="w-full h-full object-cover select-none"
             />
@@ -849,12 +855,14 @@ function Tab({ active, onClick, icon: Icon, label }: {
 
 // ─── Wrapper for persisting state across view toggles ───────────
 
-function PublicationWrapper({ 
+function PublicationWrapper({
+  priority,
   pub, 
   view,
   onRequireAuth
 }: { 
-  pub: PublicationItem; 
+  pub: PublicationItem;
+  priority: boolean;
   view: ViewMode;
   onRequireAuth: (action: string) => void;
 }) {
@@ -866,7 +874,7 @@ function PublicationWrapper({
     onRequireAuth,
   });
 
-  return <UnifiedPublicationItem pub={pub} engagement={engagement} view={view} />;
+  return <UnifiedPublicationItem priority={priority} pub={pub} engagement={engagement} view={view} />;
 }
 
 // ─── Exported Responsive ViewToggle ─────────────────────────────────────────
@@ -1004,8 +1012,8 @@ export default function PublicationCollection({
                 view === "card" && "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8"
               )}
             >
-              {publications.map((pub) => (
-                <PublicationWrapper key={pub.id} pub={pub} view={view} onRequireAuth={handleRequireAuth} />
+              {publications.map((pub, index) => (
+                <PublicationWrapper priority={index === 0} key={pub.id} pub={pub} view={view} onRequireAuth={handleRequireAuth} />
               ))}
             </motion.div>
           )}

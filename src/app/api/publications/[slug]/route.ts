@@ -1,3 +1,4 @@
+import { readDatabase } from '@/lib/db-read';
 // src/app/api/publications/[slug]/route.ts
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
@@ -11,58 +12,57 @@ export async function GET(
 ) {
   try {
     const { slug } = await params;
-    const session = await getServerSession(authOptions);
-
-    const publication = await db.publication.findUnique({
-      where: { slug },
-      include: {
-        author: {
-          select: {
-            id: true,
-            name: true,
-            username: true,
-            profilePhoto: true,
-            bio: true
-          }
-        },
-        alumniProfile: {
-          select: {
-            id: true,
-            name: true,
-            batch: true,
-            branch: true,
-            photo: true,
-          }
-        },
-        _count: {
-          select: {
-            comments: true
+    const [session, publication, grouped] = await Promise.all([
+      getServerSession(authOptions),
+      readDatabase('article', () => db.publication.findUnique({
+        where: { slug },
+        include: {
+          author: {
+            select: {
+              id: true,
+              name: true,
+              username: true,
+              profilePhoto: true,
+              bio: true
+            }
+          },
+          alumniProfile: {
+            select: {
+              id: true,
+              name: true,
+              batch: true,
+              branch: true,
+              photo: true,
+            }
+          },
+          _count: {
+            select: {
+              comments: true
+            }
           }
         }
-      }
-    });
+      })),
+      readDatabase('article-counts', () => db.interaction.groupBy({
+        by: ['type'],
+        where: { publication: { slug } },
+        _count: { _all: true },
+      })),
+    ]);
 
     if (!publication) {
       return NextResponse.json({ error: 'Publication not found' }, { status: 404 });
     }
 
-    // Run interaction counts and user status in parallel
-    const [grouped, userInteractions] = await Promise.all([
-      db.interaction.groupBy({
-        by: ['type'],
-        where: { publicationId: publication.id },
-        _count: { _all: true }
-      }),
-      session?.user?.id
-        ? db.interaction.findMany({
+    const userId = session?.user?.id;
+    const userInteractions = userId
+        ? await readDatabase('article-viewer', () => db.interaction.findMany({
             where: {
               publicationId: publication.id,
-              userId: session.user.id
+              userId
             },
             select: { type: true }
-          })
-        : Promise.resolve([])
-    ]);
+          }))
+        : [];
 
     const likesCount = grouped.find((g) => g.type === InteractionType.LIKE)?._count._all ?? 0;
     const dislikesCount = grouped.find((g) => g.type === InteractionType.DISLIKE)?._count._all ?? 0;

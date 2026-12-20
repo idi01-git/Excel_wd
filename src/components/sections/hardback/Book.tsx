@@ -19,8 +19,7 @@ import {
   INNER_CREAM_COLOR,
 } from './hardback-textures';
 
-// Single shared 1x1x1 box buffer across all books/parts (reduces 48 VAOs -> 1 VAO)
-const UNIT_BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
+import { coverBox, pageBox, spineBox } from './book-geometry';
 
 interface BookProps {
   book: BookData;
@@ -211,7 +210,16 @@ const BookComponent: React.FC<BookProps> = ({
     };
   }, [book, outerTextures, insideTextures]);
 
-  // Clean up per-instance unique materials on unmount (shared textures & UNIT_BOX_GEO stay cached)
+  // Release GPU storage when a book leaves the window. Cached canvas pixels
+  // remain reusable and Three uploads them again if the book returns.
+  useEffect(() => () => {
+    for (const texture of Object.values(outerTextures)) texture.dispose();
+  }, [outerTextures]);
+  useEffect(() => () => {
+    if (insideTextures) for (const texture of Object.values(insideTextures)) texture.dispose();
+  }, [insideTextures]);
+
+  // Clean up per-instance unique materials on unmount (shared textures & box geometries stay cached)
   useEffect(() => {
     invalidate();
     return () => {
@@ -233,7 +241,7 @@ const BookComponent: React.FC<BookProps> = ({
       <mesh
         position={[xCenter, 0, -D / 2 + COVER_THICK / 2]}
         scale={[W, H, COVER_THICK]}
-        geometry={UNIT_BOX_GEO}
+        geometry={coverBox}
         material={materials.backCoverMats}
         castShadow
       />
@@ -242,7 +250,7 @@ const BookComponent: React.FC<BookProps> = ({
       <mesh
         position={[xCenter + 0.002, 0, -D / 2 + COVER_THICK + PAGE_T / 2]}
         scale={[W - 0.004, H - PAGE_INSET, PAGE_T_SAFE]}
-        geometry={UNIT_BOX_GEO}
+        geometry={pageBox}
         material={materials.pageBlockMats}
         castShadow
       />
@@ -251,7 +259,7 @@ const BookComponent: React.FC<BookProps> = ({
       <mesh
         position={[xCenter - W / 2 - SPINE_WRAP_T / 2, 0, 0]}
         scale={[SPINE_WRAP_T, H, D]}
-        geometry={UNIT_BOX_GEO}
+        geometry={spineBox}
         material={materials.spineWrapMats}
         castShadow
       />
@@ -264,7 +272,7 @@ const BookComponent: React.FC<BookProps> = ({
         <mesh
           position={[W / 2, 0, 0]}
           scale={[W, H, COVER_THICK]}
-          geometry={UNIT_BOX_GEO}
+          geometry={coverBox}
           material={materials.frontCoverMats}
           castShadow
         />

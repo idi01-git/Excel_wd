@@ -1,6 +1,8 @@
 // src/app/(admin)/admin/achievements/page.tsx
 'use client';
 
+import { getResponsiveImageProps } from '@/lib/image-optimization';
+
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'motion/react';
@@ -387,7 +389,7 @@ export default function AdminAchievementsPage() {
                     {item.image && (
                       <div className="aspect-[16/9] w-full relative bg-neutral-100 dark:bg-neutral-900 overflow-hidden border-b border-neutral-200 dark:border-neutral-800">
                         <img
-                          src={item.image}
+                          {...getResponsiveImageProps(item.image, 720, {}, '(max-width: 639px) 100vw, 440px')} loading="lazy" decoding="async"
                           alt={item.title}
                           className="w-full h-full object-cover"
                         />

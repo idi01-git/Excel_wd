@@ -28,6 +28,7 @@ import {
   CalendarCheck,
   type LucideIcon,
 } from 'lucide-react';
+import { Wordmark } from './Wordmark';
 import NotificationBell from '@/components/navigation/NotificationBell';
 import ThemeToggle from '@/components/ThemeToggle';
 import { isStaff } from '@/lib/rbac';
@@ -45,63 +46,21 @@ interface NavSubItem {
   icon: LucideIcon;
 }
 
-// ─── Wordmark (Pure semantic component, 100% hydration safe) ──────────────────
-
-export const BRAND_LETTERS = ['E', 'x', 'c', 'e', 'l', 's', 'i', 'o', 'r'] as const;
-
-export function Wordmark() {
-  return (
-    <span className="relative inline-flex items-baseline py-1 select-none">
-      {/* Subtle Ambient Liquid Glow Aura */}
-      <span
-        className="pointer-events-none absolute -inset-x-3.5 -inset-y-1.5 rounded-full bg-foreground/4 dark:bg-white/6 opacity-0 blur-md transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:opacity-100 group-hover:scale-110"
-        aria-hidden
-      />
-
-      <span
-        className="relative z-10 flex items-baseline text-foreground tracking-tight"
-        style={{
-          fontFamily: 'var(--font-playfair), "Playfair Display", Georgia, serif',
-          fontSize: '24px',
-          lineHeight: 1,
-          fontWeight: 500,
-          letterSpacing: '-0.03em',
-        }}
-      >
-        {BRAND_LETTERS.map((char, i) => (
-          <span
-            key={i}
-            className="inline-block transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:-translate-y-0.5"
-            style={{
-              transitionDelay: `${i * 18}ms`,
-            }}
-          >
-            {char}
-          </span>
-        ))}
-        <span
-          className="inline-block text-muted-foreground/60 transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover:text-foreground group-hover:scale-135 group-hover:translate-y-[-2.5px] origin-bottom ml-[0.5px]"
-          style={{
-            transitionDelay: `${BRAND_LETTERS.length * 18}ms`,
-          }}
-        >
-          .
-        </span>
-      </span>
-    </span>
-  );
-}
-
 // ─── Desktop Nav Item with Silky Magnetic Hover & Fluid Sub-Slider ───────────
 
+const warmedRooms = new Set<string>();
 const prewarmShelfAssets = () => {
   if (typeof window === 'undefined') return;
   const isDark = document.documentElement.classList.contains('dark');
+  const room = isDark ? '/images/night%20shelf.webp' : '/images/Day%20shelf%202.webp';
+  if (warmedRooms.has(room)) return;
+  warmedRooms.add(room);
   const img = new Image();
-  img.src = isDark ? '/images/night%20shelf.webp' : '/images/Day%20shelf%202.webp';
+  img.onerror = () => warmedRooms.delete(room);
+  img.src = room;
   // Pre-fetch the 3D scene & texture chunks quietly so clicking Shelf opens without chunk delay
-  void import('@/components/sections/hardback/HardbackScene');
-  void import('@/components/sections/hardback/hardback-textures');
+  void import('@/components/sections/hardback/HardbackScene').catch(() => warmedRooms.delete(room));
+  void import('@/components/sections/hardback/hardback-textures').catch(() => warmedRooms.delete(room));
 };
 
 function NavItem({
@@ -176,7 +135,7 @@ function NavItem({
     </>
   );
 
-  const btnClass = `relative flex items-center gap-1.5 px-5 py-2.5 rounded-full transition-colors duration-150 cursor-pointer ${
+  const btnClass = `relative flex items-center gap-1.5 px-2.5 lg:px-5 py-2.5 rounded-full transition-colors duration-150 cursor-pointer ${
     active || open
       ? 'text-foreground font-semibold'
       : 'text-muted-foreground hover:text-foreground'
@@ -313,22 +272,22 @@ function NavJoinButton() {
     >
       <Link
         href="/register"
-        className="group relative inline-flex items-center gap-2 px-5.5 py-2.5 rounded-full bg-foreground text-background text-[13.5px] font-sans font-semibold tracking-tight overflow-hidden select-none cursor-pointer shadow-sm hover:shadow-md transition-shadow duration-300"
-        aria-label="Join Excelsior"
+        className="group relative inline-flex items-center gap-2 px-3 lg:px-5.5 py-2.5 rounded-full whitespace-nowrap bg-foreground text-background text-[13.5px] font-sans font-semibold tracking-tight overflow-hidden select-none cursor-pointer shadow-sm hover:shadow-md transition-shadow duration-300"
+        aria-label="Join Society (register for Excelsior)"
       >
         {/* Subtle Ambient Light Sweep Shimmer on Hover */}
         <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 ease-in-out bg-linear-to-r from-transparent via-white/25 dark:via-white/10 to-transparent pointer-events-none" />
 
         {/* Text */}
         <span className="relative z-10 leading-none">
-          Join Society
+          Join<span className="hidden lg:inline"> Society</span>
         </span>
 
         {/* Dynamic Animated Arrow (Matching Homepage Arrow Animation) */}
         <ArrowUpRight
           size={14}
           strokeWidth={2.2}
-          className="relative z-10 transform-gpu transition-transform duration-300 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:scale-110"
+          className="relative z-10 hidden lg:block transform-gpu transition-transform duration-300 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:scale-110"
         />
       </Link>
     </motion.div>
@@ -437,7 +396,6 @@ export default function Navbar() {
   // Close submenu on route or toggle change
   useEffect(() => {
     if (!mobileOpen) setMobileSubmenu(null);
-    else prewarmShelfAssets();
   }, [mobileOpen]);
 
   // Primary Editorial Links for Full-Screen Mobile Curtain
@@ -601,7 +559,7 @@ export default function Navbar() {
             </LayoutGroup>
 
             {/* ── Right side actions (Spacious & clean) ── */}
-            <div className="hidden md:flex items-center justify-end gap-3.5">
+            <div className="hidden md:flex items-center justify-end gap-1 lg:gap-3.5">
               <ThemeToggle />
 
               {currentUser && <NotificationBell />}
@@ -686,7 +644,7 @@ export default function Navbar() {
                           />
                           <DropdownMenuLink
                             id="profile"
-                            href="/profile"
+                            href={currentUser?.username ? `/profile/${encodeURIComponent(currentUser.username)}` : "/profile"}
                             icon={UserIcon}
                             label="Profile"
                             hoveredId={hoveredProfileItem}
@@ -772,12 +730,19 @@ export default function Navbar() {
                   </AnimatePresence>
                 </div>
               ) : (
-                <NavJoinButton />
+                <>
+                  <Link href="/login" className="inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-1.5 text-[13.5px] font-semibold tracking-tight text-foreground/80 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2">
+                    Sign in
+                  </Link>
+                  <NavJoinButton />
+                </>
               )}
             </div>
 
             {/* ── Mobile Action Bar ── */}
-            <div className="md:hidden flex items-center justify-end gap-2.5">
+            <div className="md:hidden flex items-center justify-end gap-1.5 min-[390px]:gap-2.5">
+              {!currentUser && <Link href="/login" className="inline-flex min-h-11 items-center rounded-full px-1 text-sm font-semibold tracking-tight focus-visible:outline-2">Sign in</Link>}
+              {!currentUser && <Link href="/register" aria-label="Join Society" className="hidden min-[390px]:inline-flex min-h-10 items-center rounded-full bg-foreground text-background px-3 text-sm font-semibold">Join</Link>}
               <ThemeToggle />
               {currentUser && <NotificationBell />}
               <AnimatedHamburger isOpen={mobileOpen} toggle={() => setMobileOpen((v) => !v)} />
@@ -924,6 +889,8 @@ export default function Navbar() {
                         <Link
                           key={item.title}
                           href={item.href!}
+                          onPointerDown={item.href === '/editors-shelf' ? prewarmShelfAssets : undefined}
+                          onFocus={item.href === '/editors-shelf' ? prewarmShelfAssets : undefined}
                           onClick={() => setMobileOpen(false)}
                           className="group flex flex-col py-3 border-b border-border/30 transition-all"
                         >
@@ -1010,7 +977,7 @@ export default function Navbar() {
 
                   <div className="grid grid-cols-3 gap-2">
                     <Link
-                      href="/profile"
+                      href={currentUser?.username ? `/profile/${encodeURIComponent(currentUser.username)}` : "/profile"}
                       onClick={() => setMobileOpen(false)}
                       className="flex items-center justify-center gap-2 py-2.5 rounded-xl bg-foreground/4 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
                     >

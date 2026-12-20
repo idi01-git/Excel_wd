@@ -4,7 +4,7 @@
 import { useParams, useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { getOptimizedGalleryUrl } from '@/lib/image-optimization';
+import { getResponsiveImageProps, getOptimizedGalleryUrl } from '@/lib/image-optimization';
 
 interface GalleryItem {
   id: string;
@@ -33,14 +33,17 @@ export default function EventGalleryDetailPage() {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     const fetchGallery = async () => {
       setLoading(true);
       try {
         const url = filter === 'ALL' 
           ? `/api/events/${slug}/gallery` 
           : `/api/events/${slug}/gallery?type=${filter}`;
-        const res = await fetch(url);
+        const res = await fetch(url, { signal });
         const data = await res.json();
+        if (signal.aborted) return;
         if (data.success) {
           setItems(data.items);
           setEvent(data.event);
@@ -48,12 +51,13 @@ export default function EventGalleryDetailPage() {
           router.push(`/events/${slug}`);
         }
       } catch (error) {
-        console.error('Failed to load event gallery:', error);
+        if (!signal.aborted) console.error('Failed to load event gallery:', error);
       } finally {
-        setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     };
     fetchGallery();
+    return () => controller.abort();
   }, [slug, filter]);
 
   const openLightbox = (index: number) => {
@@ -105,7 +109,7 @@ export default function EventGalleryDetailPage() {
         {['ALL', 'PHOTO', 'POSTER', 'MEMORY'].map((type) => (
           <button
             key={type}
-            onClick={() => setFilter(type)}
+            onClick={() => { setLightboxIndex(null); setFilter(type); }}
             className={`py-1.5 px-4 rounded-full text-xs font-semibold border transition ${
               filter === type
                 ? 'bg-violet-600/10 text-violet-400 border-violet-500/30'
@@ -128,7 +132,10 @@ export default function EventGalleryDetailPage() {
             >
               <div className="relative h-52 overflow-hidden bg-slate-950">
                 <img
-                  src={getOptimizedGalleryUrl(item.url, 800)}
+                  {...getResponsiveImageProps(item.url, 800, {}, '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 420px')}
+                  decoding="async"
+                  loading={index < 3 ? 'eager' : 'lazy'}
+                  fetchPriority={index === 0 ? 'high' : 'auto'}
                   alt={item.caption || 'Gallery Image'}
                   className="w-full h-full object-cover group-hover:scale-103 transition duration-500"
                 />

@@ -39,6 +39,8 @@ function SearchResultsContent() {
   }>({ publications: [], users: [], alumni: [] });
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     const fetchResults = async () => {
       if (!query.trim()) {
         setResults({ publications: [], users: [], alumni: [] });
@@ -48,9 +50,9 @@ function SearchResultsContent() {
 
       setLoading(true);
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+        const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal });
         const data = await res.json();
-        if (data.success) {
+        if (!signal.aborted && data.success) {
           setResults({
             publications: data.publications || [],
             users: data.users || [],
@@ -58,13 +60,14 @@ function SearchResultsContent() {
           });
         }
       } catch (error) {
-        console.error('Failed to load search results:', error);
+        if (!signal.aborted) console.error('Failed to load search results:', error);
       } finally {
-        setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     };
 
-    fetchResults();
+    void fetchResults();
+    return () => controller.abort();
   }, [query]);
 
   if (loading) {

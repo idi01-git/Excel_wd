@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { db } from '@/lib/db';
 import { requirePermission } from '@/lib/api-auth';
 import { recordAuditEvent } from '@/lib/audit';
-import { deleteImageByUrl } from '@/lib/cloudinary';
+import { releaseDirectoryPhoto } from '@/lib/directory-photo-cleanup';
 import { pickAlumniProfileBackfill } from '@/lib/alumni-sync';
 
 function cleanUserId(value: unknown) {
@@ -56,15 +56,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
     const newPhoto = photo !== undefined ? cleanString(photo) : undefined;
 
-    if (
-      newPhoto !== undefined &&
-      newPhoto !== existing?.photo &&
-      existing?.photo &&
-      existing.photo !== existing.user?.profilePhoto &&
-      existing.photo !== existing.user?.directoryPhoto
-    ) {
-      await deleteImageByUrl(existing.photo);
-    }
+
 
     const effectiveUserId = userId !== undefined ? userId : existing?.userId || null;
     let backfill: Record<string, string> = {};
@@ -134,6 +126,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       },
     });
 
+    await releaseDirectoryPhoto(existing?.photo, updated.photo);
     revalidatePath('/community/alumni');
     await recordAuditEvent({ actorId: session.user.id, action: 'ALUMNI_UPDATE', entityType: 'ALUMNI_PROFILE', entityId: id, metadata: { name, batch, branch, userId }, request: req });
     return NextResponse.json({ success: true, alumnus: updated });
@@ -163,13 +156,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 
     await db.alumniProfile.delete({ where: { id } });
 
-    if (
-      existing?.photo &&
-      existing.photo !== existing.user?.profilePhoto &&
-      existing.photo !== existing.user?.directoryPhoto
-    ) {
-      await deleteImageByUrl(existing.photo);
-    }
+    await releaseDirectoryPhoto(existing?.photo);
 
     revalidatePath('/community/alumni');
     await recordAuditEvent({ actorId: session.user.id, action: 'ALUMNI_DELETE', entityType: 'ALUMNI_PROFILE', entityId: id, request: req });

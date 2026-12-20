@@ -3,7 +3,11 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { UserPlus, UserCheck, Share2, Check } from 'lucide-react';
-import EditProfileModal from './EditProfileModal';
+import dynamic from 'next/dynamic';
+import { loadOnIntent } from '@/lib/load-on-intent';
+
+const profileEditor = loadOnIntent(() => import('./EditProfileModal'));
+const EditProfileModal = dynamic(() => profileEditor.get(), { ssr: false });
 
 interface ProfileHeaderActionsProps {
   isOwnProfile: boolean;
@@ -28,6 +32,7 @@ export default function ProfileHeaderActions({
   onFollowChange,
   currentUser,
 }: ProfileHeaderActionsProps) {
+  const [editorMounted, setEditorMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [isFollowing, setIsFollowing] = useState(initialIsFollowing);
   const [loading, setLoading] = useState(false);
@@ -77,17 +82,20 @@ export default function ProfileHeaderActions({
         </Link>
         
         <button
-          onClick={() => setIsOpen(true)}
+          onPointerEnter={profileEditor.warm}
+          onFocus={profileEditor.warm}
+          onPointerDown={profileEditor.warm}
+          onClick={() => { setEditorMounted(true); setIsOpen(true); }}
           className="py-1.5 px-3.5 sm:px-4 bg-black hover:bg-gray-900 dark:bg-white dark:hover:bg-gray-100 text-white dark:text-black text-xs font-bold rounded-full transition shadow-xs whitespace-nowrap cursor-pointer"
         >
           Edit Profile
         </button>
 
-        <EditProfileModal
+        {editorMounted && <EditProfileModal
           isOpen={isOpen}
           onClose={() => setIsOpen(false)}
           currentUser={currentUser}
-        />
+        />}
       </div>
     );
   }

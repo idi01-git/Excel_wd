@@ -11,7 +11,10 @@ export async function GET() {
 
     const events = await db.event.findMany({
       orderBy: { date: 'desc' },
-      include: {
+      select: {
+        id: true, title: true, slug: true, date: true, time: true, venue: true, status: true,
+        posterImage: true, coverImage: true, isCompetition: true, requirePayment: true,
+        maxCapacity: true, paymentAmount: true, customFormFields: true,
         _count: {
           select: { registrations: true, winners: true },
         },

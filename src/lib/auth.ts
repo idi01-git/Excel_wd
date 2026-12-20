@@ -1,3 +1,5 @@
+import { readDatabase } from './db-read';
+import { cache } from 'react';
 // src/lib/auth.ts
 import { NextAuthOptions } from 'next-auth';
 import CredentialsProvider from 'next-auth/providers/credentials';
@@ -5,6 +7,15 @@ import { db } from './db';
 import * as bcrypt from 'bcryptjs';
 import { Role } from './rbac';
 import { VerificationStatus } from '@prisma/client';
+
+// React memoizes only within a server render. No cross-request role cache.
+export const readSessionUser = cache((id: string) =>
+  readDatabase('session', () => db.user.findUnique({
+    where: { id },
+    select: { role: true, verificationStatus: true, name: true, username: true,
+      profilePhoto: true, memberSection: true, isVerified: true },
+  }))
+);
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -20,11 +31,12 @@ export const authOptions: NextAuthOptions = {
         }
 
         const input = credentials.username.toLowerCase().trim();
-        const user = await db.user.findFirst({
+        const user = await readDatabase('credentials', () => db.user.findFirst({
+          select: { id: true, username: true, email: true, name: true, passwordHash: true, role: true, profilePhoto: true, verificationStatus: true },
           where: {
             OR: [{ username: input }, { email: input }],
           },
-        });
+        }));
 
         if (!user) {
           throw new Error('Invalid username or password');
@@ -76,16 +88,7 @@ export const authOptions: NextAuthOptions = {
       if (token?.id && session.user) {
         session.user.id = token.id as string;
         // Re-read role and verification status from DB so role changes take effect immediately on navigation
-        const freshUser = await db.user.findUnique({
-          where: { id: token.id as string },
-          select: {
-            role: true,
-            verificationStatus: true,
-            name: true,
-            username: true,
-            profilePhoto: true,
-          },
-        });
+        const freshUser = await readSessionUser(token.id as string);
 
         session.user.role = (freshUser?.role as Role) ?? ((token.role as Role) || 'VISITOR');
         session.user.verificationStatus =

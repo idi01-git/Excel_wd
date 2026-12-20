@@ -1,3 +1,4 @@
+import { revalidatePublicContent } from '@/lib/public-cache';
 // src/app/api/library/[id]/reviews/route.ts
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
@@ -52,6 +53,7 @@ export async function POST(
       }
     });
 
+    revalidatePublicContent('library');
     return NextResponse.json({ success: true, review });
   } catch (error: any) {
     console.error('Submit review error:', error);

@@ -1,5 +1,7 @@
 'use client';
 
+import { getResponsiveImageProps } from '@/lib/image-optimization';
+
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, BookOpen, Clock, Check, X, Undo2, Calendar, AlertCircle, Loader2, Search, History, Sparkles } from 'lucide-react';
@@ -372,7 +374,7 @@ export default function StunningAdminLoansPage() {
                     <div className="flex items-center gap-3 lg:w-[28%] shrink-0">
                       <div className="w-10 h-10 rounded-full bg-gray-100 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 flex items-center justify-center overflow-hidden shrink-0">
                         {req.requester.profilePhoto ? (
-                          <img src={req.requester.profilePhoto} alt="" className="w-full h-full object-cover" />
+                          <img {...getResponsiveImageProps(req.requester.profilePhoto, 120, {}, '48px')} loading="lazy" decoding="async" alt="" className="w-full h-full object-cover" />
                         ) : (
                           <span className="font-bold text-sm text-gray-500 dark:text-gray-400">
                             {req.requester.name?.charAt(0)}

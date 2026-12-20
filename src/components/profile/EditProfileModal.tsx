@@ -6,7 +6,7 @@ import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Upload, Loader2, Camera, Check, ExternalLink, ShieldCheck, AlertCircle, Info } from 'lucide-react';
 import { useLenis } from 'lenis/react';
-import { ImageCropperModal } from '@/components/ui/ImageCropperModal';
+import { ImageCropperModal, prepareCropper } from '@/components/ui/DeferredCropper';
 import { validateUploadFile, ACCEPT_MAP } from '@/lib/file-validation';
 import { validateUsername } from '@/lib/registration';
 
@@ -237,6 +237,7 @@ export default function EditProfileModal({ isOpen, onClose, currentUser }: EditP
     reader.onerror = () => {
       setError('Failed to read image file.');
     };
+    prepareCropper();
     reader.readAsDataURL(file);
 
     // Reset input value so user can pick the same file again if desired
@@ -440,7 +441,7 @@ export default function EditProfileModal({ isOpen, onClose, currentUser }: EditP
                 </button>
                 <input 
                   ref={fileInputRef}
-                  type="file" 
+                  type="file" onClickCapture={prepareCropper}
                   accept={ACCEPT_MAP.AVATAR} 
                   onChange={handleFileChange} 
                   className="hidden" 

@@ -1,6 +1,8 @@
 // src/app/(admin)/admin/events/page.tsx
 'use client';
 
+import { getResponsiveImageProps } from '@/lib/image-optimization';
+
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'motion/react';
@@ -359,7 +361,7 @@ export default function AdminEventsPage() {
                     {event.posterImage || event.coverImage ? (
                       <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-xl overflow-hidden bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shrink-0">
                         <img
-                          src={event.posterImage || event.coverImage || ''}
+                          {...getResponsiveImageProps(event.posterImage || event.coverImage || '', 220, {}, '80px')} loading="lazy" decoding="async"
                           alt={event.title}
                           className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />

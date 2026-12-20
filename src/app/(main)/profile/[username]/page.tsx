@@ -1,104 +1,29 @@
-import { db } from '@/lib/db';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { readProfile } from '@/lib/profile-data';
 import { notFound } from 'next/navigation';
-import Link from 'next/link';
 import { PublicationStatus } from '@prisma/client';
 import ProfileHeaderActions from '@/components/profile/ProfileHeaderActions';
 import ProfileSocialLinks from '@/components/profile/ProfileSocialLinks';
 import AuthorCatalogue from '@/components/profile/AuthorCatalogue';
 import WorkspaceDashboard from '@/components/profile/WorkspaceDashboard';
-import { FadeUp, RevealWords } from '@/components/home/primitives';
+import { FadeUp } from '@/components/home/primitives';
 import { formatRole } from '@/lib/rbac';
 import { getOptimizedAvatarUrl } from '@/lib/image-optimization';
 
 export default async function ProfilePage({ params }: { params: Promise<{ username: string }> }) {
-  const session = await getServerSession(authOptions);
-  const resolvedParams = await params;
-  
-  const user = await db.user.findUnique({
-    where: { username: resolvedParams.username.toLowerCase() },
-    include: {
-      alumniProfile: true,
-      publications: {
-        where: { alumniProfileId: null },
-        include: {
-          _count: { select: { interactions: true, comments: true } }
-        },
-        orderBy: { updatedAt: 'desc' }
-      },
-      bookReviews: {
-        include: {
-          book: true
-        },
-        orderBy: { createdAt: 'desc' }
-      },
-      comments: {
-        where: { isDeleted: false },
-        include: {
-          publication: true,
-          editorShelf: true
-        },
-        orderBy: { createdAt: 'desc' }
+  const { user, isOwnProfile } = await readProfile((await params).username.toLowerCase());
+  if (!user) notFound();
+  const { isFollowing, followersCount, followingCount, liked, bookmarks } = user;
+
+  // Match the last email toggle used by ProfileSocialLinks before serializing props.
+  let shareEmail = false;
+  if (user.showSocialLinks && Array.isArray(user.socialLinks)) {
+    for (const link of user.socialLinks) {
+      if (link && typeof link === 'object' && !Array.isArray(link) && link.platform === 'email') {
+        shareEmail = link.enabled !== false && link.showEmail !== false;
       }
     }
-  });
-
-  if (!user) {
-    notFound();
-  }
-
-  const isOwnProfile = !!(session?.user && (session.user as any).id === user.id);
-  const currentUserId = (session?.user as any)?.id;
-
-  let isFollowing = false;
-  if (currentUserId && !isOwnProfile) {
-    const followRecord = await db.follow.findUnique({
-      where: {
-        followerId_followingId: {
-          followerId: currentUserId,
-          followingId: user.id
-        }
-      }
-    });
-    isFollowing = !!followRecord;
-  }
-
-  const [followersCount, followingCount] = await Promise.all([
-    db.follow.count({ where: { followingId: user.id } }),
-    db.follow.count({ where: { followerId: user.id } }),
-  ]);
-
-  // Fetch Liked Publications
-  const likedInteractions = await db.interaction.findMany({
-    where: { userId: user.id, type: 'LIKE' },
-    include: {
-      publication: {
-        include: {
-          author: true,
-          _count: { select: { interactions: true, comments: true } }
-        }
-      }
-    },
-    orderBy: { createdAt: 'desc' }
-  });
-  const liked = likedInteractions.map(i => i.publication).filter(Boolean);
-
-  let bookmarks: any[] = [];
-  if (isOwnProfile) {
-    const bookmarkedInteractions = await db.interaction.findMany({
-      where: { userId: user.id, type: 'BOOKMARK' },
-      include: {
-        publication: {
-          include: {
-            author: true,
-            _count: { select: { interactions: true, comments: true } }
-          }
-        }
-      },
-      orderBy: { createdAt: 'desc' }
-    });
-    bookmarks = bookmarkedInteractions.map(i => i.publication).filter(Boolean);
+  } else if (user.showSocialLinks && user.socialLinks && typeof user.socialLinks === 'object' && !Array.isArray(user.socialLinks)) {
+    shareEmail = Boolean(user.socialLinks.showEmail);
   }
 
   const published = user.publications.filter(p => p.status === PublicationStatus.PUBLISHED);
@@ -176,6 +101,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
             <div className="shrink-0 relative">
               <img
                 src={user.profilePhoto && user.profilePhoto.trim() !== "" ? getOptimizedAvatarUrl(user.profilePhoto, 320) : `https://api.dicebear.com/7.x/initials/svg?seed=${user.name}`}
+                fetchPriority="high"
                 alt={user.name}
                 className="w-28 h-28 sm:w-32 sm:h-32 md:w-36 md:h-36 lg:w-40 lg:h-40 rounded-full object-cover shadow-md border-4 border-white dark:border-[#0a0a0a]"
               />
@@ -226,9 +152,9 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
           <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 mt-4 sm:mt-5">
             {/* Social Media Links with Verified Auto-Formatting & Privacy Toggles */}
             <ProfileSocialLinks
-              socialLinks={user.socialLinks}
+              socialLinks={user.showSocialLinks ? user.socialLinks : undefined}
               showSocialLinks={user.showSocialLinks}
-              email={user.email}
+              email={shareEmail ? user.email : null}
               instagram={user.alumniProfile?.instagram}
               linkedin={user.alumniProfile?.linkedin}
             />
@@ -242,9 +168,9 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
                 username: user.username,
                 bio: user.bio,
                 profilePhoto: user.profilePhoto,
-                socialLinks: user.socialLinks,
+                socialLinks: isOwnProfile ? user.socialLinks : undefined,
                 showSocialLinks: user.showSocialLinks,
-                email: user.email,
+                email: isOwnProfile ? user.email : undefined,
               }}
             />
           </div>

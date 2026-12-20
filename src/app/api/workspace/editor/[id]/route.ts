@@ -1,7 +1,9 @@
+import { readEditor } from '@/lib/workspace-data';
 // src/app/api/workspace/editor/[id]/route.ts
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { revalidatePublicContent } from '@/lib/public-cache';
 import { db } from '@/lib/db';
 import { PublicationStatus } from '@prisma/client';
 import { hasPermission } from '@/lib/rbac';
@@ -36,31 +38,9 @@ export async function GET(
     const user = await checkAuth();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const pub = await db.publication.findUnique({
-      where: { id },
-      include: {
-        alumniProfile: {
-          select: {
-            id: true,
-            name: true,
-            batch: true,
-            branch: true,
-            photo: true,
-          }
-        }
-      }
-    });
-
-    if (!pub) {
-      return NextResponse.json({ error: 'Publication not found' }, { status: 404 });
-    }
-
-    const canModerate = hasPermission(user.role, 'MODERATE_PUBLICATIONS');
-    if (pub.authorId !== user.id && !canModerate) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
-    }
-
-    return NextResponse.json({ success: true, publication: pub });
+    const result = await readEditor(id, user);
+    return NextResponse.json(result, { status: result.success ? 200 : result.status,
+      headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error: any) {
     console.error('Fetch editor error:', error);
     return NextResponse.json({ error: 'Failed to fetch publication' }, { status: 500 });
@@ -119,7 +99,7 @@ export async function PUT(
       slug = `${slugBase}-${Date.now().toString().slice(-4)}`;
       // Check collision
       const collision = await db.publication.findFirst({
-        where: { slug, id: { not: pub.id } }
+        where: { slug, id: { not: pub.id } }, select: { id: true }
       });
       if (collision) {
         slug = `${slugBase}-${Math.random().toString(36).substr(2, 5)}`;
@@ -160,10 +140,7 @@ export async function PUT(
     }
 
     const nextCover = coverImage !== undefined ? (coverImage ? String(coverImage).trim() : null) : pub.coverImage;
-    if (nextCover !== pub.coverImage && pub.coverImage) {
-      const { deleteImageByUrl } = await import('@/lib/cloudinary');
-      await deleteImageByUrl(pub.coverImage);
-    }
+
 
     let finalTags = pub.tags;
     if (tags !== undefined && Array.isArray(tags)) {
@@ -201,6 +178,16 @@ export async function PUT(
       }
     });
 
+    if (updatedPub.status === PublicationStatus.PUBLISHED) revalidatePublicContent('publications');
+    // Never remove the previous cover until its replacement has been committed.
+    if (nextCover !== pub.coverImage && pub.coverImage) {
+      try {
+        const { deleteImageByUrl } = await import('@/lib/cloudinary');
+        await deleteImageByUrl(pub.coverImage);
+      } catch (error) {
+        console.warn('Cover cleanup failed after saving', error);
+      }
+    }
     return NextResponse.json({ success: true, publication: updatedPub });
   } catch (error: any) {
     console.error('Auto-save error:', error);
@@ -293,6 +280,7 @@ export async function DELETE(
       });
     });
 
+    revalidatePublicContent('publications');
     return NextResponse.json({ success: true, message: 'Publication deleted successfully' });
   } catch (error: any) {
     console.error('Delete publication error:', error);

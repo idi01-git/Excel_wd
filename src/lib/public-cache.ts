@@ -1,4 +1,5 @@
-import { revalidatePath } from 'next/cache';
+import { invalidateDevList } from './dev-public-data';
+import { revalidatePath, revalidateTag } from 'next/cache';
 
 export function revalidatePublicContent(kind: 'home' | 'shelf' | 'events' | 'publications' | 'gallery' | 'achievements' | 'library' | 'activities', slug?: string) {
   const paths: Record<typeof kind, string[]> = {
@@ -12,6 +13,10 @@ export function revalidatePublicContent(kind: 'home' | 'shelf' | 'events' | 'pub
     activities: ['/activities', '/api/activities'],
   };
 
+  invalidateDevList(kind);
+  if (kind === 'events' || kind === 'activities' || kind === 'library' || kind === 'publications' || kind === 'shelf') {
+    revalidateTag(kind, { expire: 0 });
+  }
   for (const path of paths[kind]) revalidatePath(path);
   if (kind === 'events' && slug) {
     revalidatePath(`/events/${slug}`);

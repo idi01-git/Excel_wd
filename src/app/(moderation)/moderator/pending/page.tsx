@@ -1,6 +1,8 @@
 // src/app/(moderation)/moderator/pending/page.tsx
 'use client';
 
+import { getResponsiveImageProps } from '@/lib/image-optimization';
+
 import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
@@ -15,7 +17,6 @@ interface PendingPublication {
   category: string;
   coverImage?: string | null;
   updatedAt: string;
-  content: any;
   authorName?: string | null;
   authorNote?: string | null;
   alumniProfile?: {
@@ -137,7 +138,7 @@ export default function ModeratorQueuePage() {
                       {item.coverImage ? (
                         <div className="w-14 h-14 rounded-2xl overflow-hidden border border-gray-200/60 dark:border-white/10 shrink-0 bg-neutral-100 dark:bg-neutral-800">
                           <img
-                            src={item.coverImage}
+                            {...getResponsiveImageProps(item.coverImage, 320, {}, '144px')} loading="lazy" decoding="async"
                             alt={item.title}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                           />

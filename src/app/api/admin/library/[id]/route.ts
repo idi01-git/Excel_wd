@@ -1,3 +1,4 @@
+import { revalidatePublicContent } from '@/lib/public-cache';
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { IssueRequestStatus } from '@prisma/client';
@@ -139,6 +140,7 @@ export async function PUT(
       },
     });
 
+    revalidatePublicContent('library');
     return NextResponse.json({ success: true, book: updated });
   } catch (error: any) {
     console.error('Update library book error:', error);
@@ -197,6 +199,7 @@ export async function DELETE(
       await deleteImageByUrl(existing.coverImage);
     }
 
+    revalidatePublicContent('library');
     return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error('Delete book error:', error);

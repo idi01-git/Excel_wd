@@ -3,45 +3,12 @@
 // compilation, canvas texture pre-generation, background fetches) never
 // lands on the main thread while the 1.8s Cardwall hero entrance is flying.
 
-export const HERO_IMAGE_CACHE = new Map<string, HTMLImageElement>();
-export const BOOK_SNAPSHOT_CACHE = new Map<string, string>();
+import { BOOK_IMAGE_CACHE, preloadBookImage } from './hardback-image-cache';
 
-export function getBookSnapshotKey(book: {
-  id?: string;
-  coverImage?: string;
-  coverColor?: string;
-}): string {
-  return `${book.id || ''}-${book.coverImage || 'procedural'}-${book.coverColor || ''}`;
-}
+export const HERO_IMAGE_CACHE = BOOK_IMAGE_CACHE;
 
-export function preloadHeroImage(src: string): Promise<void> {
-  const existing = HERO_IMAGE_CACHE.get(src);
-  if (existing && existing.complete && existing.naturalWidth > 0) {
-    return Promise.resolve();
-  }
-
-  return new Promise<void>((resolve) => {
-    const image = new Image();
-    image.decoding = "async";
-    if (src.startsWith("http://") || src.startsWith("https://")) {
-      image.crossOrigin = "anonymous";
-    }
-    const done = async () => {
-      try {
-        if ("decode" in image) await image.decode();
-      } catch {
-        // Ignore decode errors
-      }
-      HERO_IMAGE_CACHE.set(src, image);
-      resolve();
-    };
-    image.onload = () => void done();
-    image.onerror = () => resolve();
-    image.src = src;
-    if (image.complete && image.naturalWidth > 0) {
-      void done();
-    }
-  });
+export async function preloadHeroImage(src: string): Promise<void> {
+  await preloadBookImage(src);
 }
 
 export const CARDWALL_SETTLED_EVENT = "excelsior:cardwall-settled";

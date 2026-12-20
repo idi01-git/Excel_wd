@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { getResponsiveImageProps } from '@/lib/image-optimization';
 import { motion, useMotionValue, useSpring, useTransform, AnimatePresence } from 'motion/react';
 import { ArrowUpRight, Sparkles } from 'lucide-react';
 import { useSession } from 'next-auth/react';
@@ -207,7 +208,9 @@ export default function EventsIndex({ initialEvents }: { initialEvents?: HomeEve
                     return (
                       <motion.img
                         key={event.index}
-                        src={imgSrc}
+                        {...getResponsiveImageProps(imgSrc, 640, {}, '260px')}
+                        fetchPriority={active === i ? 'high' : 'low'}
+                        decoding="async"
                         alt={event.title || 'Event preview'}
                         animate={{
                           opacity: active === i ? 1 : 0,
@@ -237,10 +240,7 @@ export default function EventsIndex({ initialEvents }: { initialEvents?: HomeEve
                     onMouseEnter={() => {
                       if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
                       setActive(i);
-                      if (event.href && event.href.startsWith('/events/')) {
-                        const slug = event.href.replace('/events/', '');
-                        fetch(`/api/events/${slug}`).catch(() => {});
-                      }
+
                     }}
                     onMouseLeave={() => {
                       if (active === i) setActive(null);

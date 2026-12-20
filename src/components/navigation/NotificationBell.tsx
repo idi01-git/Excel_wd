@@ -2,7 +2,7 @@
 'use client';
 
 import { useSession } from 'next-auth/react';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { BellIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 import { formatRole } from '@/lib/rbac';
@@ -174,34 +174,54 @@ function NotificationItemRow({
 
 export default function NotificationBell() {
   const { data: session } = useSession();
+  const userId = session?.user?.id;
+  return userId ? <UserNotificationBell key={userId} /> : null;
+}
+
+function UserNotificationBell() {
   const router = useRouter();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [unreadCount, setUnreadCount] = useState<number>(0);
+  const unreadCount = notifications.filter(n => !n.isRead).length;
+  const request = useRef<AbortController | null>(null);
   const [isOpen, setIsOpen] = useState<boolean>(false);
 
-  const userId = session?.user?.id;
-
-  const fetchCountAndLatest = async () => {
-    if (!userId) return;
-    try {
-      const res = await fetch('/api/notifications');
-      const data = await res.json();
-      if (data.success && Array.isArray(data.notifications)) {
-        setNotifications(data.notifications.slice(0, 30));
-        setUnreadCount(data.notifications.filter((n: any) => !n.isRead).length);
-      }
-    } catch (error) {
-      console.error('Failed to load notifications:', error);
-    }
-  };
-
   useEffect(() => {
-    if (!userId) return;
-    fetchCountAndLatest();
-
-    const interval = setInterval(fetchCountAndLatest, 30000);
-    return () => clearInterval(interval);
-  }, [userId]);
+    let interval: number | undefined;
+    const refresh = async () => {
+      if (document.hidden || request.current) return;
+      const controller = new AbortController();
+      request.current = controller;
+      try {
+        const res = await fetch('/api/notifications', { signal: controller.signal });
+        const data = await res.json();
+        if (!controller.signal.aborted && data.success && Array.isArray(data.notifications)) {
+          const next = data.notifications.slice(0, 30);
+          setNotifications(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) console.error('Failed to load notifications:', error);
+      } finally {
+        if (request.current === controller) request.current = null;
+      }
+    };
+    const stop = () => {
+      window.clearInterval(interval);
+      request.current?.abort();
+      request.current = null;
+    };
+    const syncVisibility = () => {
+      stop();
+      if (document.hidden) return;
+      void refresh();
+      interval = window.setInterval(refresh, 30000);
+    };
+    syncVisibility();
+    document.addEventListener('visibilitychange', syncVisibility);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', syncVisibility);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -230,7 +250,7 @@ export default function NotificationBell() {
       const res = await fetch('/api/notifications/read', { method: 'PATCH' });
       const data = await res.json();
       if (data.success) {
-        setUnreadCount(0);
+        request.current?.abort();
         setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
       }
     } catch (error) {
@@ -250,7 +270,7 @@ export default function NotificationBell() {
         setNotifications((prev) =>
           prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
         );
-        setUnreadCount((prev) => Math.max(0, prev - 1));
+        request.current?.abort();
       }
     } catch (error) {
       console.error('Failed to mark single notification read:', error);
@@ -262,7 +282,6 @@ export default function NotificationBell() {
     router.push(url);
   };
 
-  if (!userId) return null;
 
   return (
     <div className="relative">

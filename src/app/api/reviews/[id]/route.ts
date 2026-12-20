@@ -1,3 +1,4 @@
+import { revalidatePublicContent } from '@/lib/public-cache';
 // src/app/api/reviews/[id]/route.ts
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
@@ -42,6 +43,7 @@ export async function PUT(
       }
     });
 
+    revalidatePublicContent('library');
     return NextResponse.json({ success: true, review: updated });
   } catch (error: any) {
     console.error('Update review error:', error);
@@ -76,6 +78,7 @@ export async function DELETE(
       where: { id }
     });
 
+    revalidatePublicContent('library');
     return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error('Delete review error:', error);

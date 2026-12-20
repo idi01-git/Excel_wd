@@ -12,9 +12,9 @@ import {
   useReducedMotion,
 } from "motion/react"
 import { LayoutGrid, List, FileText, Star, MessageSquare, Heart, Bookmark } from "lucide-react"
-import { Button } from "@/components/tiptap-ui-primitive/button"
+import { CatalogueButton } from "./CatalogueButton"
 import SortDropdown from "@/components/SortDropdown"
-import { getOptimizedCoverUrl } from "@/lib/image-optimization"
+import { getOptimizedCoverUrl, getResponsiveImageProps } from "@/lib/image-optimization"
 
 const smoothSpring = {
   type: "spring" as const,
@@ -97,7 +97,8 @@ function ProfilePublicationCard({ pub, viewMode }: { pub: Publication; viewMode:
   const rawCover =
     pub.coverImage ||
     "https://images.unsplash.com/photo-1455390582262-044cdead277a?w=800&h=450&fit=crop";
-  const cover = getOptimizedCoverUrl(rawCover, viewMode === "list" ? 450 : 800);
+  const cover = getResponsiveImageProps(rawCover, viewMode === "list" ? 450 : 800, {},
+    viewMode === "list" ? "(max-width: 639px) 144px, 224px" : "(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 385px");
 
   return (
     <motion.article
@@ -144,7 +145,9 @@ function ProfilePublicationCard({ pub, viewMode }: { pub: Publication; viewMode:
           className="w-full h-full will-change-transform transform-gpu"
         >
           <img
-            src={cover}
+            {...cover}
+            loading="lazy"
+            decoding="async"
             alt={pub.title}
             className="w-full h-full object-cover"
           />
@@ -278,11 +281,11 @@ export default function AuthorCatalogue({
     return sortBy === "oldest" ? dateA - dateB : dateB - dateA
   }
 
-  const sortedPublications = [...initialPublications].sort(sortFn)
-  const sortedReviews = [...bookReviews].sort(sortFn)
-  const sortedComments = [...comments].sort(sortFn)
-  const sortedLiked = [...liked].sort(sortFn)
-  const sortedBookmarks = [...bookmarks].sort(sortFn)
+  const sortedPublications = activeTab === "PUBLICATIONS" ? [...initialPublications].sort(sortFn) : []
+  const sortedReviews = activeTab === "REVIEWS" ? [...bookReviews].sort(sortFn) : []
+  const sortedComments = activeTab === "COMMENTS" ? [...comments].sort(sortFn) : []
+  const sortedLiked = activeTab === "LIKED" ? [...liked].sort(sortFn) : []
+  const sortedBookmarks = activeTab === "BOOKMARKS" ? [...bookmarks].sort(sortFn) : []
 
   const visiblePublications = sortedPublications.slice(0, visibleCount)
   const visibleReviews = sortedReviews.slice(0, visibleCount)
@@ -484,7 +487,7 @@ export default function AuthorCatalogue({
                     className="flex flex-col xs:flex-row gap-4 sm:gap-5 items-start p-4 sm:p-5 rounded-2xl md:rounded-3xl border border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-xs hover:shadow-md transition-shadow"
                   >
                     <div className="shrink-0 w-16 xs:w-20 sm:w-24 aspect-[2/3] rounded-xl overflow-hidden border border-gray-100 dark:border-neutral-800">
-                       <img src={cover} alt={review.book.title} className="w-full h-full object-cover" />
+                       <img src={cover} loading="lazy" decoding="async" alt={review.book.title} className="w-full h-full object-cover" />
                     </div>
                     <div className="flex flex-col flex-grow min-w-0 w-full">
                       <div className="flex justify-between items-start gap-2 mb-1">
@@ -547,17 +550,15 @@ export default function AuthorCatalogue({
           {/* Load More Button */}
           {hasMore && (
             <div className="mt-8 sm:mt-10 flex justify-center">
-              <Button
-                variant="ghost"
+              <CatalogueButton
                 onClick={handleShowMore}
                 className="px-6 sm:px-8 py-2.5 sm:py-3 rounded-full border border-gray-200 dark:border-neutral-800 text-xs sm:text-sm font-semibold tracking-wide uppercase text-black dark:text-white flex items-center gap-2"
-                showTooltip={false}
               >
                 <span>Load More</span>
                 <span className="text-[10px] opacity-70 font-mono">
                   ({activeDataLength - visibleCount} remaining)
                 </span>
-              </Button>
+              </CatalogueButton>
             </div>
           )}
         </>

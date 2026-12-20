@@ -1,6 +1,8 @@
 // src/app/(admin)/admin/roles/page.tsx
 'use client';
 
+import { getResponsiveImageProps } from '@/lib/image-optimization';
+
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'motion/react';
@@ -187,7 +189,7 @@ export default function AdminRolesPage() {
   useEffect(() => {
     const handler = setTimeout(() => {
       fetchUsers(searchQuery);
-    }, 300);
+    }, searchQuery.trim() ? 300 : 0);
     return () => clearTimeout(handler);
   }, [searchQuery, fetchUsers]);
 
@@ -572,7 +574,7 @@ export default function AdminRolesPage() {
                       <div className="flex items-center gap-3">
                         {user.profilePhoto ? (
                           <img
-                            src={user.profilePhoto}
+                            {...getResponsiveImageProps(user.profilePhoto, 120, {}, '48px')} loading="lazy" decoding="async"
                             alt={user.name}
                             className="w-12 h-12 rounded-full object-cover border border-neutral-200 dark:border-neutral-800"
                           />
@@ -693,7 +695,7 @@ export default function AdminRolesPage() {
                           <div className="flex items-center gap-3">
                             {u.profilePhoto ? (
                               <img
-                                src={u.profilePhoto}
+                                {...getResponsiveImageProps(u.profilePhoto, 120, {}, '48px')} loading="lazy" decoding="async"
                                 alt={u.name}
                                 className="h-9 w-9 rounded-full object-cover border border-neutral-200 dark:border-neutral-800"
                               />

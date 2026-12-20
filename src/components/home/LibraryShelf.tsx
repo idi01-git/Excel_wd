@@ -7,11 +7,8 @@ import { motion, useScroll, useSpring, useTransform } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
 import { BOOKS, BookData } from '@/components/sections/hardback/hardback-data';
 import { getOptimizedCoverUrl } from '@/lib/image-optimization';
-import {
-  BOOK_SNAPSHOT_CACHE,
-  getBookSnapshotKey,
-  onCardwallSettled,
-} from '@/lib/cardwall-events';
+import { onCardwallSettled } from '@/lib/cardwall-events';
+import { canRenderShelf, snapshotKey, remoteSnapshot, localSnapshots, detectRenderQuality } from '@/lib/shelf-performance';
 
 // Dynamically load the single shared 3D Book Shelf Canvas (1 WebGL context for all 5 books).
 const BookShelfCanvas = dynamic(
@@ -50,6 +47,15 @@ export default function LibraryShelf({
   const [webglReady, setWebglReady] = useState(false);
   // WebGL render loop is parked whenever the shelf is off-screen.
   const [shelfActive, setShelfActive] = useState(false);
+  const decodedSnapshots = useRef(new Set<string>());
+  const [quality, setQuality] = useState<ReturnType<typeof detectRenderQuality> | null>(null);
+
+  useEffect(() => {
+    const update = () => setQuality(detectRenderQuality());
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
 
 
   useEffect(() => {
@@ -152,8 +158,14 @@ export default function LibraryShelf({
       }
     }
 
+    let nearby = false;
+    const updateActivity = () => setShelfActive(canRenderShelf(nearby, document.hidden));
+    document.addEventListener('visibilitychange', updateActivity);
     const activeObserver = new IntersectionObserver(
-      ([entry]) => setShelfActive(entry.isIntersecting),
+      ([entry]) => {
+        nearby = entry.isIntersecting;
+        updateActivity();
+      },
       { rootMargin: '25% 0px 25% 0px' }
     );
     activeObserver.observe(section);
@@ -166,6 +178,7 @@ export default function LibraryShelf({
       urgentObserver.disconnect();
       mountObserver?.disconnect();
       activeObserver.disconnect();
+      document.removeEventListener('visibilitychange', updateActivity);
       if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') {
         window.cancelIdleCallback(idleId);
       }
@@ -208,14 +221,7 @@ export default function LibraryShelf({
     };
   }, [initialBooks, initialLibraryCount]);
 
-  const [isMobileView, setIsMobileView] = useState(false);
-
-  useEffect(() => {
-    const check = () => setIsMobileView(window.innerWidth < 768);
-    check();
-    window.addEventListener('resize', check);
-    return () => window.removeEventListener('resize', check);
-  }, []);
+  const isMobileView = quality !== null && quality !== 'desktop';
 
   const { scrollYProgress } = useScroll({
     target: sectionRef,
@@ -266,11 +272,11 @@ export default function LibraryShelf({
 
   const libraryCountDisplay = totalLibraryCount ? `${totalLibraryCount}+` : '200+';
 
-  const hasAnySnapshot = featuredBooks.some(
-    (book, i) =>
-      BOOK_SNAPSHOT_CACHE.has(getBookSnapshotKey(book)) ||
-      Boolean(initialSnapshots?.[`${getBookSnapshotKey(book)}-idx${i}`])
+  const snapshotUrls = featuredBooks.map((book, i) =>
+    (quality && localSnapshots.get(snapshotKey(book, i, quality))) ||
+    remoteSnapshot(book, i, initialSnapshots)
   );
+  const hasAnySnapshot = snapshotUrls.some(Boolean);
 
   return (
     <section
@@ -306,6 +312,8 @@ export default function LibraryShelf({
               hoveredIndex={hoveredIndex}
               scrollX={x}
               paused={!shelfActive}
+              decodedSnapshots={decodedSnapshots}
+              renderQuality={quality ?? 'desktop'}
               onMobileFocusChange={setMobileFocusedIndex}
               onWebGLReady={() => setWebglReady(true)}
             />
@@ -387,9 +395,8 @@ export default function LibraryShelf({
               the single shared WebGL canvas using each slot's bounding rect.
               Cached 3D snapshots show immediately on return visits until WebGL paints. */}
           {featuredBooks.map((book, i) => {
-            const snapKey = getBookSnapshotKey(book);
-            const snapshotUrl =
-              BOOK_SNAPSHOT_CACHE.get(snapKey) || initialSnapshots?.[`${snapKey}-idx${i}`];
+            const snapshotUrl = snapshotUrls[i];
+            const desktopKey = snapshotKey(book, i);
             return (
               <div
                 key={book.id || `feat-${i}`}
@@ -408,6 +415,22 @@ export default function LibraryShelf({
                   {snapshotUrl && !webglReady && (
                     <img
                       src={snapshotUrl}
+                      onLoad={async ({ currentTarget: image }) => {
+                        if (snapshotUrl !== initialSnapshots?.[desktopKey]) return;
+                        try {
+                          await image.decode();
+                          if (image.naturalWidth && image.getAttribute('src') === snapshotUrl) {
+                            decodedSnapshots.current.add(desktopKey);
+                          }
+                        } catch {
+                          decodedSnapshots.current.delete(desktopKey);
+                        }
+                      }}
+                      onError={({ currentTarget }) => {
+                        decodedSnapshots.current.delete(desktopKey);
+                        currentTarget.hidden = true;
+                      }}
+                      key={snapshotUrl}
                       alt=""
                       aria-hidden
                       className="pointer-events-none absolute inset-0 h-full w-full"

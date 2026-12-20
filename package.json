@@ -4,9 +4,13 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "test:pages": "node tests/benchmark-pages.mjs",
+    "test:backend": "node tests/benchmark-backend.mjs",
+    "dev:warm": "node tests/warm-dev.mjs",
     "build": "prisma generate && next build",
     "postinstall": "prisma generate",
     "start": "next start",
+    "test:performance": "node tests/shelf-performance.test.cjs",
     "lint": "eslint"
   },
   "dependencies": {

@@ -61,7 +61,7 @@ export function getOptimizedImageUrl(
   }
 
   // Never alter SVGs or PDFs with raster transformations
-  if (trimmed.endsWith('.svg') || trimmed.endsWith('.pdf')) {
+  if (/\.(svg|pdf)(?:[?#]|$)/i.test(trimmed)) {
     return trimmed;
   }
 
@@ -125,7 +125,11 @@ export function getCloudinarySrcSet(
 
   return widths
     .map((w) => {
-      const optimizedUrl = getOptimizedImageUrl(url, { ...options, width: w });
+      const optimizedUrl = getOptimizedImageUrl(url, {
+        ...options, width: w,
+        // Width descriptors already let the browser account for screen density.
+        dpr: 1,
+      });
       return `${optimizedUrl} ${w}w`;
     })
     .join(', ');
@@ -140,23 +144,29 @@ export function getResponsiveImageProps(
   options: ImageOptimizationOptions = {},
   sizes = '(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw'
 ) {
-  const isCloudinary = Boolean(url && url.includes('cloudinary.com') && !url.endsWith('.svg'));
+  const supportsWidths = Boolean(url && (
+    /^https?:\/\/(?:[\w-]+\.)*cloudinary\.com\/[^/]+\/image\/upload\//i.test(url.trim()) ||
+    /^https?:\/\/images\.unsplash\.com\//i.test(url.trim())
+  ) && !/\.(svg|pdf)(?:[?#]|$)/i.test(url));
   const src = getOptimizedImageUrl(url, { ...options, width: baseWidth });
 
-  if (!isCloudinary) {
+  if (!supportsWidths) {
     return { src, sizes: undefined, srcSet: undefined };
   }
 
   // Derive responsive srcset steps relative to baseWidth
   const steps = [
+    240, 320,
     Math.round(baseWidth * 0.5),
     Math.round(baseWidth * 0.75),
     baseWidth,
     Math.round(baseWidth * 1.5),
     Math.round(baseWidth * 2),
-  ].filter((w, i, arr) => w >= 160 && w <= 2400 && arr.indexOf(w) === i);
+  ].filter((w, i, arr) => w >= 160 && w <= 2400 && arr.indexOf(w) === i).sort((a, b) => a - b);
 
-  const srcSet = getCloudinarySrcSet(url, steps, options);
+  const srcSet = url?.includes('images.unsplash.com')
+    ? steps.map(w => `${getOptimizedImageUrl(url, { ...options, width: w })} ${w}w`).join(', ')
+    : getCloudinarySrcSet(url, steps, options);
 
   return {
     src,
@@ -229,7 +239,7 @@ export function getAlumniPortraitUrl(
   return `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name || 'Alumnus')}`;
 }
 
-/** Responsive <picture> sources for 4:4.3 directory portraits (capped at 640w on mobile, 800w-1080w on desktop) */
+/** Directory-only sharpening after face crop and resize. Keep thumbnails unchanged. */
 export function getDirectoryPortraitSources(
   url: string | null | undefined,
   fallbackName: string = 'Member'
@@ -249,8 +259,7 @@ export function getDirectoryPortraitSources(
   const isCloudinary =
     trimmed.includes('cloudinary.com') &&
     trimmed.includes('/upload/') &&
-    !trimmed.endsWith('.svg') &&
-    !trimmed.endsWith('.pdf');
+    !/\.(svg|pdf)(?:[?#]|$)/i.test(trimmed);
 
   if (!isCloudinary) {
     return {
@@ -262,17 +271,17 @@ export function getDirectoryPortraitSources(
     };
   }
 
-  const w480 = getOptimizedPortraitUrl(trimmed, 480, 4 / 4.3, 'auto:good');
-  const w640 = getOptimizedPortraitUrl(trimmed, 640, 4 / 4.3, 'auto:good');
-  const w800 = getOptimizedPortraitUrl(trimmed, 800, 4 / 4.3, 'auto:good');
-  const w1080 = getOptimizedPortraitUrl(trimmed, 1080, 4 / 4.3, 'auto:good');
+  const portrait = (width: number) => getOptimizedPortraitUrl(trimmed, width)
+    .replace('/upload/', '/upload/e_sharpen:55,');
+  const widths = [480, 640, 800, 1080];
+  const candidates = widths.map(width => portrait(width) + ' ' + width + 'w').join(', ');
 
   return {
     isCloudinary: true,
-    src: w800,
+    src: portrait(800),
     fallbackSrc,
-    mobileSrcSet: `${w480} 480w, ${w640} 640w`,
-    desktopSrcSet: `${w800} 800w, ${w1080} 1080w`,
+    mobileSrcSet: candidates,
+    desktopSrcSet: candidates,
   };
 }
 

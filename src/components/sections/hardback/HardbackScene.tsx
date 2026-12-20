@@ -3,6 +3,9 @@
 
 import React, { useRef, Suspense, useEffect, useState, useMemo } from 'react';
 import { Canvas, ThreeEvent, useFrame, useThree } from '@react-three/fiber';
+import { shelfWindow, shelfOffset } from '@/lib/shelf-window';
+import { getCenterOutOrder } from '@/lib/hardback-image-cache';
+import { shadowFrames } from '@/lib/shelf-performance';
 import { ContactShadows, Environment, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
 import { Book } from './Book';
@@ -59,52 +62,6 @@ const GL_CONFIG_MOBILE = { antialias: true, alpha: true, stencil: false, powerPr
 const CANVAS_STYLE = { width: '100%', height: '100%', touchAction: 'none' } as const;
 const VSM_SHADOWS_CONFIG = { type: THREE.VSMShadowMap };
 const SEEN_OPACITY_MATS = new Set<THREE.Material>();
-
-function ensureScratchLength(
-  bufRef: React.MutableRefObject<Float64Array>,
-  len: number
-): Float64Array {
-  if (bufRef.current.length < len) {
-    bufRef.current = new Float64Array(len);
-  }
-  return bufRef.current;
-}
-
-/**
- * Allocation-free continuous shelf layout written into reusable typed buffers
- */
-function layoutShelfInto(
-  position: number,
-  books: BookData[],
-  widths: Float64Array,
-  covs: Float64Array,
-  lefts: Float64Array,
-  centres: Float64Array
-): number {
-  const N = books.length;
-  // Strictly clamp position to [0, N - 1] so fractional coverness and anchor never drift beyond bounds
-  const clampedPos = Math.max(0, Math.min(N - 1, position));
-
-  for (let i = 0; i < N; i++) {
-    const relP = i - clampedPos;
-    const c = Math.max(0, 1 - Math.abs(relP));
-    covs[i] = c;
-    const expanded = books[i].width + COVER_PADDING;
-    widths[i] = SHELF_PITCH + (expanded - SHELF_PITCH) * c;
-  }
-
-  lefts[0] = 0;
-  for (let i = 1; i < N; i++) lefts[i] = lefts[i - 1] + widths[i - 1];
-  for (let i = 0; i < N; i++) centres[i] = lefts[i] + widths[i] * 0.5;
-
-  // Anchor: x value at the slider's current fractional position
-  const lo = Math.floor(clampedPos);
-  const hi = Math.min(N - 1, lo + 1);
-  const frac = clampedPos - lo;
-  const safeLo = Math.max(0, Math.min(N - 1, lo));
-  const safeHi = Math.max(0, Math.min(N - 1, hi));
-  return lerp(centres[safeLo] || 0, centres[safeHi] || centres[safeLo] || 0, frac);
-}
 
 /**
  * Recursively applies opacity to deduplicated meshes in a group and fades shadows
@@ -272,6 +229,8 @@ function StudioLights({
 
 // ── Book Manager with Single Frame Loop ──────────────────────────────────────
 interface BookManagerProps {
+  start: number;
+  end: number;
   books: BookData[];
   positionRef: React.MutableRefObject<number>;
   targetRef: React.MutableRefObject<number>;
@@ -290,6 +249,7 @@ interface BookManagerProps {
 }
 
 function BookManager({
+  start, end,
   books,
   positionRef,
   targetRef,
@@ -307,15 +267,11 @@ function BookManager({
   onActiveIndexChange,
 }: BookManagerProps) {
   const N = books.length;
-  const hoverProgressRef = useRef<number[]>(new Array(N).fill(0));
+  const hoverProgressRef = useRef<number[]>([]);
   const lastOpacitiesRef = useRef<number[]>([]);
   const lastCenterIdxRef = useRef<number>(
     Math.max(0, Math.min(Math.max(0, N - 1), Math.round(positionRef.current)))
   );
-  const widthsBufRef = useRef<Float64Array>(new Float64Array(Math.max(16, N)));
-  const covBufRef = useRef<Float64Array>(new Float64Array(Math.max(16, N)));
-  const leftsBufRef = useRef<Float64Array>(new Float64Array(Math.max(16, N)));
-  const centresBufRef = useRef<Float64Array>(new Float64Array(Math.max(16, N)));
   const invalidate = useThree((state) => state.invalidate);
 
   useEffect(() => {
@@ -360,18 +316,12 @@ function BookManager({
       onActiveIndexChange?.(snappedCenter);
     }
 
-    const widthsBuf = ensureScratchLength(widthsBufRef, N);
-    const covernesses = ensureScratchLength(covBufRef, N);
-    const leftsBuf = ensureScratchLength(leftsBufRef, N);
-    const centres = ensureScratchLength(centresBufRef, N);
-    const anchor = layoutShelfInto(
-      currentPos,
-      books,
-      widthsBuf,
-      covernesses,
-      leftsBuf,
-      centres
-    );
+    const position = Math.max(0, Math.min(maxIndex, currentPos));
+    const lower = Math.floor(position);
+    const fraction = position - lower;
+    const lowerExtra = (books[lower].width + COVER_PADDING - SHELF_PITCH) * (1 - fraction);
+    const upperExtra = (books[Math.min(lower + 1, maxIndex)].width + COVER_PADDING - SHELF_PITCH) * fraction;
+    const stagger = Math.min(ENTRANCE_STAGGER, (ENTRANCE_DURATION - 0.4) / Math.max(1, end - start - 1));
 
     // Target coordinates for open book
     const openX = isMobile ? MOBILE_OPEN_POS_X : OPEN_POS_X;
@@ -379,14 +329,14 @@ function BookManager({
     const openZ = isMobile ? MOBILE_OPEN_POS_Z : OPEN_POS_Z;
 
     // 2. Iterate each book and calculate physical transforms
-    for (let i = 0; i < N; i++) {
+    for (let i = start; i < end; i++) {
       const g = groupRefs.current[i];
       const pivot = pivotRefs.current[i];
       if (!g) continue;
 
       const book = books[i];
-      const cov = covernesses[i];
-      const shelfX = centres[i] - anchor;
+      const cov = Math.max(0, 1 - Math.abs(i - position));
+      const shelfX = shelfOffset(i, lower, fraction, SHELF_PITCH, lowerExtra, upperExtra);
       const shelfY = book.height / 2 + SHELF_Y;
       const shelfZ = COVER_Z_LIFT * cov;
       // POSITIVE π/2 for spine-forward so spine title faces camera
@@ -402,10 +352,10 @@ function BookManager({
 
       // ── ENTRANCE ANIMATION ──────────────────────────────
       if (mode === 'entering') {
-        const startSec = i * ENTRANCE_STAGGER;
+        const startSec = (i - start) * stagger;
         const perBookEnter = Math.max(
           0.4,
-          ENTRANCE_DURATION - (N - 1) * ENTRANCE_STAGGER
+          ENTRANCE_DURATION - (end - start - 1) * stagger
         );
         const localT = clamp01(
           (enterProgress * ENTRANCE_DURATION - startSec) / perBookEnter
@@ -498,7 +448,7 @@ function BookManager({
 
     const sliderMoving = Math.abs(targetRef.current - positionRef.current) > 0.0005;
     let hoverAnimating = false;
-    for (let i = 0; i < N; i++) {
+    for (let i = start; i < end; i++) {
       const value = hoverProgressRef.current[i];
       if (value > 0.001 && value < 0.999) {
         hoverAnimating = true;
@@ -522,6 +472,8 @@ export interface HardbackSceneProps {
   isDark: boolean;
   isMobile: boolean;
   isSettled?: boolean;
+  fullyOpen?: boolean;
+  activeIndex: number;
   selectedIndex?: number;
   requestRenderRef: React.MutableRefObject<() => void>;
   onSceneReady?: () => void;
@@ -543,6 +495,8 @@ const HardbackSceneComponent: React.FC<HardbackSceneProps> = ({
   isDark,
   isMobile,
   isSettled = true,
+  fullyOpen = false,
+  activeIndex,
   selectedIndex = -1,
   requestRenderRef,
   onSceneReady,
@@ -566,24 +520,26 @@ const HardbackSceneComponent: React.FC<HardbackSceneProps> = ({
 
   const activeBooks = books && books.length > 0 ? books : BOOKS;
 
-  // Time-slice mounting of 3D book meshes (2 books per rAF) so frame-1 canvas & GPU uploads never spike the main thread
-  const [mountedBookCount, setMountedBookCount] = useState(() => Math.min(2, activeBooks.length));
-
+  const [aspect, setAspect] = useState(() => window.innerWidth / Math.max(1, window.innerHeight));
   useEffect(() => {
-    setMountedBookCount((prev) => Math.min(Math.max(prev, 2), activeBooks.length));
-    if (activeBooks.length <= 2) return;
-    let rafId = 0;
-    let current = 2;
-    const step = () => {
-      current = Math.min(activeBooks.length, current + 2);
-      setMountedBookCount(current);
-      if (current < activeBooks.length) {
-        rafId = requestAnimationFrame(step);
-      }
-    };
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [activeBooks.length]);
+    const resize = () => setAspect(window.innerWidth / Math.max(1, window.innerHeight));
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+  const { start, end } = shelfWindow(activeBooks.length, activeIndex, aspect);
+  const count = end - start;
+  const [mountedBookCount, setMountedBookCount] = useState(() => Math.min(2, count));
+  const indices = useMemo(() =>
+    getCenterOutOrder(count, activeIndex - start, isSettled ? count : mountedBookCount)
+      .map(index => index + start).sort((a, b) => a - b),
+    [count, activeIndex, start, isSettled, mountedBookCount]);
+
+  // During entry, mount the centre first. Browsing always fills the visible window.
+  useEffect(() => {
+    if (isSettled || mountedBookCount >= count) return;
+    const frame = requestAnimationFrame(() => setMountedBookCount(n => Math.min(count, n + 2)));
+    return () => cancelAnimationFrame(frame);
+  }, [count, isSettled, mountedBookCount]);
 
   useEffect(() => {
     const updateVisibility = () => setPageVisible(document.visibilityState === 'visible');
@@ -645,7 +601,7 @@ const HardbackSceneComponent: React.FC<HardbackSceneProps> = ({
           {/* L1 — Pinpoint under-book grounding (renders only beneath actual books) */}
           <ContactShadows
             key={`l1-${isDark ? 'night' : 'day'}-${isMobile ? (isSettled ? 'settled' : 'entering') : 'desktop'}`}
-            frames={isMobile ? 1 : Infinity}
+            frames={shadowFrames(isMobile, fullyOpen)}
             position={[0, SHELF_Y - 0.002, 0]}
             opacity={isDark ? 0.55 : 0.55}
             scale={9}
@@ -657,7 +613,7 @@ const HardbackSceneComponent: React.FC<HardbackSceneProps> = ({
           {/* L2 — Close soft penumbra (renders only beneath actual books) */}
           <ContactShadows
             key={`l2-${isDark ? 'night' : 'day'}-${isMobile ? (isSettled ? 'settled' : 'entering') : 'desktop'}`}
-            frames={isMobile ? 1 : Infinity}
+            frames={shadowFrames(isMobile, fullyOpen)}
             position={[0, SHELF_Y - 0.004, 0]}
             opacity={isDark ? 0.26 : 0.35}
             scale={18}
@@ -683,6 +639,8 @@ const HardbackSceneComponent: React.FC<HardbackSceneProps> = ({
         </group>
 
         <BookManager
+          start={start}
+          end={end}
           books={activeBooks}
           positionRef={positionRef}
           targetRef={targetRef}
@@ -699,7 +657,8 @@ const HardbackSceneComponent: React.FC<HardbackSceneProps> = ({
           onActiveIndexChange={onActiveIndexChange}
         />
 
-        {activeBooks.slice(0, mountedBookCount).map((book, i) => {
+        {indices.map(i => {
+          const book = activeBooks[i];
           const handlers = bookHandlers[i];
           return (
             <Book
@@ -718,7 +677,7 @@ const HardbackSceneComponent: React.FC<HardbackSceneProps> = ({
         })}
 
         <SceneWarmup
-          readyToWarm={canvasCreated && mountedBookCount >= activeBooks.length}
+          readyToWarm={canvasCreated && mountedBookCount >= count}
           onReady={onSceneReady}
         />
       </Suspense>

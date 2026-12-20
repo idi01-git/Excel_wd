@@ -1,3 +1,4 @@
+import { revalidatePublicContent } from '@/lib/public-cache';
 // src/app/api/admin/achievements/route.ts
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -65,6 +66,7 @@ export async function POST(req: Request) {
       request: req,
     });
 
+    revalidatePublicContent('achievements');
     return NextResponse.json({ success: true, achievement: created });
   } catch (error: any) {
     console.error('Create achievement error:', error);

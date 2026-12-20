@@ -1,7 +1,7 @@
+import { RecentCache } from '@/lib/shelf-performance';
 import * as THREE from 'three';
 import { BookData } from './hardback-data';
 import { getOptimizedCoverUrl } from '@/lib/image-optimization';
-import { HERO_IMAGE_CACHE } from '@/lib/cardwall-events';
 import {
   BOOK_IMAGE_CACHE,
   getCenterOutOrder,
@@ -443,11 +443,11 @@ export function getFontStacks(book: BookData) {
 }
 
 // ── Global In-Memory Caches for 3D Book Assets ──────────────────────────────
-const COVER_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
-const SPINE_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
-const BACK_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
-const INSIDE_PAGE_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
-const INSIDE_COVER_TEX_CACHE = new Map<string, THREE.CanvasTexture>();
+const COVER_TEX_CACHE = new RecentCache<THREE.CanvasTexture>(24);
+const SPINE_TEX_CACHE = new RecentCache<THREE.CanvasTexture>(24);
+const BACK_TEX_CACHE = new RecentCache<THREE.CanvasTexture>(24);
+const INSIDE_PAGE_TEX_CACHE = new RecentCache<THREE.CanvasTexture>(8);
+const INSIDE_COVER_TEX_CACHE = new RecentCache<THREE.CanvasTexture>(8);
 const FONT_REDRAW_HOOKED = new WeakSet<THREE.CanvasTexture>();
 
 function scheduleFontRedraw(
@@ -483,34 +483,15 @@ export function clearTextTextureCaches() {
 }
 
 /**
- * Preloads cover images prioritized from the active center outward
- */
-export async function preloadBookAssets(
-  books: BookData[],
-  centerIndex = Math.floor(books.length / 2)
-): Promise<void> {
-  const order = getCenterOutOrder(books.length, centerIndex);
-  const targetWidth = getShelfCoverTargetWidth();
-  const promises: Promise<HTMLImageElement>[] = [];
-  for (let idx = 0; idx < order.length; idx++) {
-    const book = books[order[idx]];
-    if (book?.coverImage) {
-      const priority = idx < 3 ? 'high' : 'low';
-      promises.push(preloadBookImage(getOptimizedCoverUrl(book.coverImage, targetWidth), priority));
-    }
-  }
-  await Promise.allSettled(promises);
-}
-
-/**
  * Lazily pre-renders inside spread textures 1 book per browser idle slice so click-to-open is instant
  */
 export function warmInsideSpreadAssets(
   books: BookData[],
-  centerIndex = Math.floor(books.length / 2)
+  centerIndex = Math.floor(books.length / 2),
+  limit = books.length
 ): () => void {
   if (typeof window === 'undefined' || books.length === 0) return () => {};
-  const order = getCenterOutOrder(books.length, centerIndex);
+  const order = getCenterOutOrder(books.length, centerIndex, limit);
   let cursor = 0;
   let cancelled = false;
   let idleHandle: number | null = null;
@@ -666,7 +647,7 @@ export function makeCoverTexture(
   book: BookData,
   onAsyncUpdate?: () => void
 ): THREE.CanvasTexture {
-  const cacheKey = `${book.id}-${book.coverImage || 'procedural'}-${book.coverColor}-${book.motif}`;
+  const cacheKey = JSON.stringify([book.id, book.coverImage, book.coverColor, book.motif, book.title, book.author, book.coverTextColor, book.foilColor, book.language]);
   if (COVER_TEX_CACHE.has(cacheKey)) {
     return COVER_TEX_CACHE.get(cacheKey)!;
   }
@@ -710,9 +691,7 @@ export function makeCoverTexture(
   let drawnFromCache = false;
   const cachedImg =
     (optimizedCoverUrl ? BOOK_IMAGE_CACHE.get(optimizedCoverUrl) : undefined) ||
-    (optimizedCoverUrl ? HERO_IMAGE_CACHE.get(optimizedCoverUrl) : undefined) ||
-    (book.coverImage ? BOOK_IMAGE_CACHE.get(book.coverImage) : undefined) ||
-    (book.coverImage ? HERO_IMAGE_CACHE.get(book.coverImage) : undefined);
+    (book.coverImage ? BOOK_IMAGE_CACHE.get(book.coverImage) : undefined);
   if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
     drawCoverImg(cachedImg);
     drawnFromCache = true;

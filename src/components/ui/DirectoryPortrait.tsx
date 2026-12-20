@@ -13,10 +13,7 @@ interface DirectoryPortraitProps {
   className?: string;
 }
 
-/**
- * Shared 4:4.3 directory portrait that caps mobile downloads at 640px while
- * guaranteeing 800px-1080px clarity on desktop screens.
- */
+// Account for card padding and hover zoom while letting the browser choose by pixel density.
 export function DirectoryPortrait({
   url,
   alt,
@@ -53,7 +50,7 @@ export function DirectoryPortrait({
           <source
             media="(max-width: 639px)"
             srcSet={sources.mobileSrcSet}
-            sizes="92vw"
+            sizes="calc(100vw - 48px)"
           />
         )}
         <img
@@ -61,7 +58,7 @@ export function DirectoryPortrait({
           srcSet={sources.isCloudinary ? sources.desktopSrcSet : undefined}
           sizes={
             sources.isCloudinary
-              ? '(max-width: 1023px) 46vw, (max-width: 1279px) 31vw, 24vw'
+              ? '(max-width: 1023px) 50vw, (max-width: 1279px) 34vw, 26vw'
               : undefined
           }
           alt={alt}

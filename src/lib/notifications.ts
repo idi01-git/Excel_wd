@@ -59,3 +59,30 @@ export async function createNotification(
     return null;
   }
 }
+
+// One lookup and at most two writes, independent of the number of recipients.
+export async function notifyPublicationRecipients(
+  recipients: string[], type: 'NEW_FOLLOWED_POST' | 'SUBMISSION_PENDING',
+  actorId: string, entityId: string, message?: string
+) {
+  const ids = [...new Set(recipients)].filter(id => id !== actorId);
+  if (!ids.length) return;
+  const base = { type, actorId, entityId, entityType: 'PUBLICATION' };
+  const existing = await db.notification.findMany({
+    where: { ...base, recipientId: { in: ids } },
+    select: { recipientId: true },
+  });
+  const seen = new Set(existing.map(row => row.recipientId));
+  const missing = ids.filter(id => !seen.has(id));
+  if (type === 'SUBMISSION_PENDING' && seen.size) {
+    await db.notification.updateMany({
+      where: { ...base, recipientId: { in: [...seen] } },
+      data: { isRead: false, createdAt: new Date(), message },
+    });
+  }
+  if (missing.length) {
+    await db.notification.createMany({
+      data: missing.map(recipientId => ({ ...base, recipientId, message })),
+    });
+  }
+}

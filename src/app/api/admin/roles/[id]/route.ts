@@ -217,6 +217,7 @@ export async function PATCH(
     const updatedUser = await db.user.update({
       where: { id },
       data: updateData,
+      omit: { passwordHash: true },
     });
 
     // If Alumni (by graduation or admin role fix), link matching profile or provision one automatically
@@ -405,7 +406,7 @@ export async function PATCH(
       request: req,
     });
 
-    return NextResponse.json({ success: true, user: updatedUser, missingFields });
+    return NextResponse.json({ success: true, user: { id, role: updatedUser.role, verificationStatus: updatedUser.verificationStatus }, missingFields });
   } catch (error: unknown) {
     console.error('Update user role/status error:', error);
     return NextResponse.json(

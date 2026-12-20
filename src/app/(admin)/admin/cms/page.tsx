@@ -1,5 +1,7 @@
 'use client';
 
+import { getResponsiveImageProps } from '@/lib/image-optimization';
+
 import { useEffect, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -625,7 +627,7 @@ function HomepageCmsContent({ initialTab }: { initialTab?: 'cards' | 'events' | 
                   </div>
 
                   {card.image && (
-                    <img src={card.image} alt="" className="mt-2 aspect-3/4 w-24 rounded-xl object-cover border border-border shadow-xs" />
+                    <img {...getResponsiveImageProps(card.image, 240, {}, '96px')} loading="lazy" decoding="async" alt="" className="mt-2 aspect-3/4 w-24 rounded-xl object-cover border border-border shadow-xs" />
                   )}
                 </article>
               ))}
@@ -968,7 +970,7 @@ function HomepageCmsContent({ initialTab }: { initialTab?: 'cards' | 'events' | 
                           <div className="w-28 sm:w-32 aspect-[3/4.2] rounded-xl overflow-hidden border border-border bg-neutral-900 shrink-0 relative shadow-sm">
                             {item.image ? (
                               <img
-                                src={item.image}
+                                {...getResponsiveImageProps(item.image, 320, {}, '160px')} loading="lazy" decoding="async"
                                 alt=""
                                 className="w-full h-full object-cover"
                               />
@@ -1002,7 +1004,7 @@ function HomepageCmsContent({ initialTab }: { initialTab?: 'cards' | 'events' | 
                                     }`}
                                   >
                                     <img
-                                      src={connectedEvent.posterImage}
+                                      {...getResponsiveImageProps(connectedEvent.posterImage, 320, {}, '160px')} loading="lazy" decoding="async"
                                       alt=""
                                       className="w-6 h-8 object-cover rounded shrink-0 border border-border"
                                     />
@@ -1024,7 +1026,7 @@ function HomepageCmsContent({ initialTab }: { initialTab?: 'cards' | 'events' | 
                                     }`}
                                   >
                                     <img
-                                      src={connectedEvent.coverImage}
+                                      {...getResponsiveImageProps(connectedEvent.coverImage, 320, {}, '160px')} loading="lazy" decoding="async"
                                       alt=""
                                       className="w-6 h-8 object-cover rounded shrink-0 border border-border"
                                     />

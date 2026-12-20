@@ -1,3 +1,4 @@
+import { revalidatePublicContent } from '@/lib/public-cache';
 // src/app/api/admin/events/[id]/status/route.ts
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -46,6 +47,8 @@ export async function PATCH(
       where: { id },
       data: { status: newStatus },
     });
+
+    revalidatePublicContent('events', updated.slug);
 
     // Notify all registered users
     const registrations = await db.eventRegistration.findMany({

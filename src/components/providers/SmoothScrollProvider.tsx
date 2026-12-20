@@ -2,7 +2,7 @@
 
 import { ReactLenis, useLenis } from 'lenis/react';
 import { usePathname } from 'next/navigation';
-import { ReactNode, useEffect, useLayoutEffect, useState } from 'react';
+import { ReactNode, useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 
 function ScrollResizeHandler() {
   const lenis = useLenis();
@@ -54,43 +54,39 @@ function NativeMobileScrollReset() {
   return null;
 }
 
+function subscribeDesktop(onChange: () => void) {
+  const media = window.matchMedia('(min-width: 768px)');
+  media.addEventListener('change', onChange);
+  return () => media.removeEventListener('change', onChange);
+}
+
+const desktopSnapshot = () => window.matchMedia('(min-width: 768px)').matches;
+const serverSnapshot = () => false;
+
 export function SmoothScrollProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const [isMobile, setIsMobile] = useState(false);
+  const desktop = useSyncExternalStore(subscribeDesktop, desktopSnapshot, serverSnapshot);
 
-  useEffect(() => {
-    const check = () => setIsMobile(window.innerWidth < 768);
-    check();
-    window.addEventListener('resize', check);
-    return () => window.removeEventListener('resize', check);
-  }, []);
-
-  // Use native 120Hz hardware touch momentum on phones, and skip Lenis RAF loop on scroll-locked /editors-shelf
-  if (isMobile || pathname === '/editors-shelf') {
-    return (
-      <>
-        <NativeMobileScrollReset />
-        {children}
-      </>
-    );
-  }
-
+  // Root Lenis publishes its instance to sibling useLenis consumers. Only
+  // switch the scroll controller so the page keeps its state across breakpoints.
   return (
-    <ReactLenis
-      root
-      options={{
-        // Frame-rate-independent exponential smoothing: buttery glide with a
-        // fast settle, instead of duration-based easing which feels laggy on
-        // fast flicks. (When `duration` is set it takes precedence over lerp,
-        // so it is deliberately omitted.)
-        lerp: 0.09,
-        smoothWheel: true,
-        wheelMultiplier: 1,
-        touchMultiplier: 1.4,
-      }}
-    >
-      <ScrollResizeHandler />
+    <>
+      {desktop && pathname !== '/editors-shelf' ? (
+        <ReactLenis
+          root
+          options={{
+            lerp: 0.09,
+            smoothWheel: true,
+            wheelMultiplier: 1,
+            touchMultiplier: 1.4,
+          }}
+        >
+          <ScrollResizeHandler />
+        </ReactLenis>
+      ) : (
+        <NativeMobileScrollReset />
+      )}
       {children}
-    </ReactLenis>
+    </>
   );
 }

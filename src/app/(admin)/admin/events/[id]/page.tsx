@@ -1,6 +1,8 @@
 // src/app/(admin)/admin/events/[id]/page.tsx
 'use client';
 
+import { getResponsiveImageProps } from '@/lib/image-optimization';
+
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -1667,7 +1669,7 @@ export default function EventManager() {
                     />
                     {item.photoUrl && (
                       <div className="overflow-hidden rounded-xl border border-border">
-                        <img src={item.photoUrl} alt="" className="aspect-4/3 w-full object-cover" />
+                        <img {...getResponsiveImageProps(item.photoUrl, 360, {}, '220px')} loading="lazy" decoding="async" alt="" className="aspect-4/3 w-full object-cover" />
                         <button
                           type="button"
                           onClick={() => void removeWinnerPhoto(index)}
@@ -1712,7 +1714,7 @@ export default function EventManager() {
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
                 {(event.gallery || []).map((item) => (
                   <div key={item.id} className="relative overflow-hidden rounded-xl border border-border group">
-                    <img src={item.url} alt="" className="aspect-square w-full object-cover" />
+                    <img {...getResponsiveImageProps(item.url, 360, {}, '180px')} loading="lazy" decoding="async" alt="" className="aspect-square w-full object-cover" />
                     <button
                       type="button"
                       onClick={() => void deleteGalleryItem(item.id, item.url)}

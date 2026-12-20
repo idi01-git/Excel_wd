@@ -13,7 +13,7 @@ import {
 } from 'motion/react';
 import { FadeUp, RevealWords, EASE } from '@/components/home/primitives';
 import { RevealButton } from '@/components/ui/RevealButton';
-import { getOptimizedCardUrl } from '@/lib/image-optimization';
+import { getResponsiveImageProps } from '@/lib/image-optimization';
 
 export interface Achievement {
   id: string;
@@ -31,9 +31,9 @@ const CATEGORY_FALLBACK: Record<Achievement['category'], string> = {
   MILESTONE: 'https://images.unsplash.com/photo-1481627834876-b7833e8f5570?w=1600&h=1000&fit=crop',
 };
 
-export default function AchievementsShowcase() {
-  const [achievements, setAchievements] = useState<Achievement[]>([]);
-  const [loading, setLoading] = useState(true);
+export default function AchievementsShowcase({ initial }: { initial?: Achievement[] }) {
+  const [achievements, setAchievements] = useState<Achievement[]>(initial ?? []);
+  const [loading, setLoading] = useState(!initial);
   // Progressive reveal: 5 rows initially, 5 more per "Load more" click.
   // The full archive count stays authoritative everywhere.
   const [displayLimit, setDisplayLimit] = useState(5);
@@ -48,6 +48,7 @@ export default function AchievementsShowcase() {
   const heroOpacity = useTransform(scrollYProgress, [0, 0.9], [1, 0]);
 
   useEffect(() => {
+    if (initial) return;
     const fetchAchievements = async () => {
       try {
         const res = await fetch('/api/community/achievements');
@@ -60,7 +61,7 @@ export default function AchievementsShowcase() {
       }
     };
     fetchAchievements();
-  }, []);
+  }, [initial]);
 
   const visible = achievements.slice(0, displayLimit);
   const hasMore = displayLimit < achievements.length;
@@ -231,9 +232,11 @@ function AchievementRow({ ach, index }: { ach: Achievement; index: number }) {
   };
 
   const rawSrc = ach.image || CATEGORY_FALLBACK[ach.category];
-  const src = getOptimizedCardUrl(rawSrc, 1200);
+  const [localized, setLocalized] = useState(false);
+  useEffect(() => setLocalized(true), []);
   const num = String(index + 1).padStart(2, '0');
-  const dateLabel = new Date(ach.date).toLocaleDateString(undefined, {
+  const dateLabel = new Date(ach.date).toLocaleDateString(localized ? undefined : 'en-IN', {
+    timeZone: localized ? undefined : 'Asia/Kolkata',
     year: 'numeric',
     month: 'short',
   });
@@ -300,9 +303,10 @@ function AchievementRow({ ach, index }: { ach: Achievement; index: number }) {
             className="absolute inset-[-12%]"
           >
             <img
-              src={src}
+              {...getResponsiveImageProps(rawSrc, 1200, {}, '(max-width: 767px) 100vw, 50vw')}
               alt={ach.title}
-              loading="lazy"
+              loading={index === 0 ? 'eager' : 'lazy'}
+              fetchPriority={index === 0 ? 'high' : 'auto'}
               className="h-full w-full object-cover select-none transform-gpu"
             />
           </motion.div>

@@ -1,3 +1,4 @@
+import { readWorkspace } from '@/lib/workspace-data';
 // src/app/api/workspace/drafts/route.ts
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
@@ -21,15 +22,8 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const publications = await db.publication.findMany({
-      where: {
-        authorId: user.id,
-        alumniProfileId: null, // Don't show in coordinator's personal workspace if written for alumni
-      },
-      orderBy: { updatedAt: 'desc' }
-    });
-
-    return NextResponse.json({ success: true, publications });
+    const publications = await readWorkspace(user.id);
+    return NextResponse.json({ success: true, publications }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error: any) {
     console.error('Fetch drafts error:', error);
     return NextResponse.json({ error: 'Failed to fetch workspace items' }, { status: 500 });

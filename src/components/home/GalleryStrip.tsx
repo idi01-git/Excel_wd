@@ -16,7 +16,7 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useLenis } from 'lenis/react';
 import { Eyebrow, FadeUp, RevealWords, EASE } from './primitives';
 import { onCardwallSettled, restoreChromeFromModal, yieldChromeToModal } from '@/lib/cardwall-events';
-import { getOptimizedGalleryUrl, getOptimizedThumbnailUrl } from '@/lib/image-optimization';
+import { getResponsiveImageProps, getOptimizedGalleryUrl, getOptimizedThumbnailUrl } from '@/lib/image-optimization';
 
 export interface GalleryItem {
   id: string;
@@ -415,7 +415,7 @@ function GalleryTile({
             />
           ) : (
             <motion.img
-              src={getOptimizedGalleryUrl(item.url, 800)}
+              {...getResponsiveImageProps(item.url, 800, {}, '(max-width: 639px) 90vw, (max-width: 1023px) 50vw, 420px')}
               alt={item.caption || TYPE_LABEL[item.type] || 'Gallery archive photo'}
               loading="lazy"
               decoding="async"

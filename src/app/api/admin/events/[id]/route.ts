@@ -330,6 +330,7 @@ export async function DELETE(
 
     await Promise.allSettled(Array.from(urlsToDelete).map((u) => deleteImageByUrl(u)));
 
+    revalidatePublicContent('events', eventToDelete.slug);
     return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error('Delete event error:', error);

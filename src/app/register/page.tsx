@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { signIn } from 'next-auth/react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'motion/react';
-import { Wordmark } from '@/components/Navbar';
+import { Wordmark } from '@/components/Wordmark';
 import {
   ArrowRight,
   ArrowLeft,
@@ -29,7 +29,7 @@ import {
   Info,
   ChevronDown,
 } from 'lucide-react';
-import { ImageCropperModal } from '@/components/ui/ImageCropperModal';
+import { ImageCropperModal, prepareCropper } from '@/components/ui/DeferredCropper';
 import { uploadImageBlob } from '@/lib/upload';
 import { validateUploadFile, ACCEPT_MAP } from '@/lib/file-validation';
 import { AffiliationType, validateUsername, validatePassword } from '@/lib/registration';
@@ -118,13 +118,14 @@ function formatSocialUrl(platform: string, input: string): { url: string; handle
 const FormInput = ({ label, icon: Icon, required, type = 'text', value, onChange, placeholder, tooltip, ...props }: any) => {
   const [show, setShow] = useState(false);
   const [showTooltip, setShowTooltip] = useState(false);
+  const fieldId = React.useId();
   const isPassword = type === 'password';
 
   return (
     <div className="space-y-1.5 w-full text-left">
       <div className="flex items-center justify-between px-1">
         <div className="flex items-center gap-1.5">
-          <label className="font-mono text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+          <label htmlFor={props.id ?? fieldId} className="font-mono text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
             {label} {required && <span className="text-amber-500">*</span>}
           </label>
           {tooltip && (
@@ -177,6 +178,7 @@ const FormInput = ({ label, icon: Icon, required, type = 'text', value, onChange
           />
         )}
         <input
+          id={fieldId}
           type={isPassword && show ? 'text' : type}
           required={required}
           value={value}
@@ -192,7 +194,7 @@ const FormInput = ({ label, icon: Icon, required, type = 'text', value, onChange
             type="button"
             onClick={() => setShow(!show)}
             whileTap={{ scale: 0.8 }}
-            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-900 dark:hover:text-white transition-colors cursor-pointer p-0.5 focus:outline-none flex items-center justify-center"
+            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-900 dark:hover:text-white transition-colors cursor-pointer p-0.5 rounded focus-visible:outline-2 focus-visible:outline-offset-4 flex items-center justify-center"
             aria-label={show ? 'Hide password' : 'Show password'}
           >
             <div className="relative w-4 h-4 flex items-center justify-center">
@@ -529,7 +531,7 @@ function OtpConfirmationModal({ isOpen, email, name, onVerified, onCancel }: Otp
           {error && (
             <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs font-mono text-center flex items-center justify-center gap-2">
               <AlertCircle size={14} />
-              <span>{error}</span>
+              <span role="alert">{error}</span>
             </div>
           )}
 
@@ -674,6 +676,7 @@ export default function RegisterPage() {
   // UI State
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [needsLogin, setNeedsLogin] = useState(false);
   const [requiresApproval, setRequiresApproval] = useState(false);
 
   // Photo Cropper State
@@ -781,6 +784,7 @@ export default function RegisterPage() {
     reader.onerror = () => {
       setError('Failed to read image file.');
     };
+    prepareCropper();
     reader.readAsDataURL(file);
 
     // Reset input value so user can re-select same file
@@ -938,12 +942,14 @@ export default function RegisterPage() {
       }
 
       setRequiresApproval(data.requiresApproval);
-      setStep(4); // Welcome screen
-      await signIn('credentials', {
+      const result = await signIn('credentials', {
         username: username.toLowerCase().trim(),
         password,
         redirect: false,
-      });
+      }).catch(() => null);
+      setNeedsLogin(!result?.ok || Boolean(result.error));
+      setStep(4);
+      setLoading(false);
     } catch (err) {
       setError('An error occurred during registration.');
       setLoading(false);
@@ -1037,7 +1043,7 @@ export default function RegisterPage() {
               >
                 <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs font-mono flex items-center gap-3">
                   <AlertCircle size={15} className="shrink-0" />
-                  <span>{error}</span>
+                  <span role="alert">{error}</span>
                 </div>
               </motion.div>
             )}
@@ -1071,7 +1077,7 @@ export default function RegisterPage() {
                 {/* Account Fields (2-Column Grid) */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <FormInput
-                    label="Full Name"
+                    label="Full Name" name="name" autoComplete="name"
                     icon={User}
                     required
                     value={name}
@@ -1080,7 +1086,7 @@ export default function RegisterPage() {
                   />
                   <div className="space-y-1">
                     <FormInput
-                      label="Username"
+                      label="Username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false}
                       icon={AtSign}
                       required
                       minLength={3}
@@ -1114,7 +1120,7 @@ export default function RegisterPage() {
                 </div>
 
                 <FormInput
-                  label="Email Address"
+                  label="Email Address" name="email" autoComplete="email" autoCapitalize="none" spellCheck={false}
                   type="email"
                   icon={Mail}
                   required
@@ -1128,7 +1134,7 @@ export default function RegisterPage() {
 
                 <div className="space-y-1.5">
                   <FormInput
-                    label="Password"
+                    label="Password" name="password" autoComplete="new-password"
                     type="password"
                     icon={Lock}
                     required
@@ -1494,7 +1500,7 @@ export default function RegisterPage() {
                     
                     <label className="absolute -bottom-1 -right-1 p-2 rounded-full bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 shadow-md cursor-pointer hover:scale-110 active:scale-95 transition-transform">
                       <Camera size={13} />
-                      <input type="file" accept={ACCEPT_MAP.AVATAR} onChange={handlePhotoSelect} className="hidden" />
+                      <input type="file" onClickCapture={prepareCropper} accept={ACCEPT_MAP.AVATAR} onChange={handlePhotoSelect} className="hidden" />
                     </label>
                   </div>
 
@@ -1509,7 +1515,7 @@ export default function RegisterPage() {
                       <label className="inline-flex items-center gap-1 px-3 py-1 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#0e0e0e] text-[11px] font-mono font-bold text-neutral-800 dark:text-neutral-200 hover:text-neutral-950 dark:hover:text-white cursor-pointer transition shadow-xs">
                         <Camera size={11} />
                         <span>{previewPhotoUrl ? 'Crop Again' : 'Upload Photo'}</span>
-                        <input type="file" accept={ACCEPT_MAP.AVATAR} onChange={handlePhotoSelect} className="hidden" />
+                        <input type="file" onClickCapture={prepareCropper} accept={ACCEPT_MAP.AVATAR} onChange={handlePhotoSelect} className="hidden" />
                       </label>
                     </div>
                   </div>
@@ -1810,17 +1816,17 @@ export default function RegisterPage() {
                     Welcome to Excelsior, {name}!
                   </h2>
                   <p className="text-xs sm:text-sm text-neutral-500 font-medium max-w-sm mx-auto">
-                    {requiresApproval 
+                    {needsLogin ? "Your account was created. Sign in to continue." : requiresApproval
                       ? "Your account has been established. You can start reading, writing drafts, and participating in campus literary events right now!" 
                       : "You're all set to read, publish, and engage with the campus literary society."}
                   </p>
                 </div>
                 <div className="pt-4 flex flex-col sm:flex-row gap-3 justify-center">
                   <Link
-                    href="/workspace"
+                    href={needsLogin ? "/login" : "/workspace"}
                     className="px-8 py-3.5 rounded-2xl bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 font-bold text-xs uppercase tracking-wider shadow-lg hover:opacity-90 transition text-center"
                   >
-                    Enter Workspace
+                    {needsLogin ? "Sign in" : "Enter Workspace"}
                   </Link>
                   <Link
                     href="/"

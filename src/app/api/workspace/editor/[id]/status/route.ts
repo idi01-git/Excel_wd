@@ -7,7 +7,7 @@ import { revalidatePath } from 'next/cache';
 import { revalidatePublicContent } from '@/lib/public-cache';
 import { PublicationStatus } from '@prisma/client';
 import { hasPermission, PERMISSIONS } from '@/lib/rbac';
-import { createNotification } from '@/lib/notifications';
+import { notifyPublicationRecipients } from '@/lib/notifications';
 
 async function checkAuth() {
   const session = await getServerSession(authOptions);
@@ -36,6 +36,10 @@ export async function PATCH(
 
     if (pub.authorId !== user.id) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+    }
+
+    if ((action === 'SUBMIT' || action === 'RESUBMIT') && pub.status === PublicationStatus.PENDING) {
+      return NextResponse.json({ success: true, publication: pub });
     }
 
     let targetStatus: PublicationStatus = pub.status;
@@ -67,14 +71,23 @@ export async function PATCH(
       return NextResponse.json({ error: 'Invalid action name' }, { status: 400 });
     }
 
-    const updatedPub = await db.publication.update({
-      where: { id },
+    if (pub.status === targetStatus) return NextResponse.json({ success: true, publication: pub });
+
+    // Only the request that transitions the row may notify recipients.
+    const [updatedPub] = await db.publication.updateManyAndReturn({
+      where: { id, authorId: user.id, status: pub.status },
       data: {
         status: targetStatus,
         publishedAt: newPublishedAt,
         rejectionNote: (action === 'RESUBMIT' || action === 'PUBLISH') ? null : pub.rejectionNote
       }
     });
+
+    if (!updatedPub) {
+      const current = await db.publication.findUnique({ where: { id, authorId: user.id } });
+      if (current?.status === targetStatus) return NextResponse.json({ success: true, publication: current });
+      return NextResponse.json({ error: 'Publication status changed. Refresh to see the latest version.' }, { status: 409 });
+    }
 
     if (action === 'PUBLISH') {
       try {
@@ -83,15 +96,8 @@ export async function PATCH(
           select: { followerId: true },
         });
 
-        for (const f of followers) {
-          await createNotification(
-            f.followerId,
-            'NEW_FOLLOWED_POST',
-            updatedPub.authorId,
-            'PUBLICATION',
-            updatedPub.id
-          );
-        }
+        await notifyPublicationRecipients(followers.map(f => f.followerId),
+          'NEW_FOLLOWED_POST', updatedPub.authorId, updatedPub.id);
       } catch (notifErr) {
         console.error('Failed to send follower notifications on direct publish:', notifErr);
       }
@@ -115,16 +121,8 @@ export async function PATCH(
             ? `${actorName} resubmitted "${pubTitle}" for review and publication.`
             : `${actorName} submitted "${pubTitle}" for review and publication.`;
 
-        for (const approver of approvers) {
-          await createNotification(
-            approver.id,
-            'SUBMISSION_PENDING',
-            user.id,
-            'PUBLICATION',
-            updatedPub.id,
-            notifMessage
-          );
-        }
+        await notifyPublicationRecipients(approvers.map(a => a.id),
+          'SUBMISSION_PENDING', user.id, updatedPub.id, notifMessage);
       } catch (notifErr) {
         console.error('Failed to notify approvers on submission:', notifErr);
       }

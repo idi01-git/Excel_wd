@@ -1,5 +1,6 @@
 'use client';
 
+import { warmEditor } from '@/lib/editor-module';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'motion/react';
@@ -93,6 +94,7 @@ export default function WorkspaceDashboard({ drafts, pending }: WorkspaceDashboa
                         </div>
                       </div>
                       <Link
+                        onPointerEnter={warmEditor} onFocus={warmEditor} onPointerDown={warmEditor}
                         href={`/workspace/editor/${d.id}`}
                         className="shrink-0 p-2 text-gray-400 hover:text-black dark:hover:text-white hover:bg-gray-100 dark:hover:bg-neutral-800 rounded-full transition-colors cursor-pointer"
                         title="Open in editor"

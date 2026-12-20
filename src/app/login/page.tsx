@@ -6,17 +6,18 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'motion/react';
 import { User, Lock, Eye, EyeOff, ArrowRight, AlertCircle } from 'lucide-react';
-import { Wordmark } from '@/components/Navbar';
+import { Wordmark } from '@/components/Wordmark';
 
 // Linear-Style Form Input consistent with Register Page
 const FormInput = ({ label, icon: Icon, required, type = 'text', value, onChange, placeholder, cornerAction, ...props }: any) => {
   const [show, setShow] = useState(false);
+  const fieldId = React.useId();
   const isPassword = type === 'password';
 
   return (
     <div className="space-y-1.5 w-full text-left">
       <div className="flex items-center justify-between px-1">
-        <label className="font-mono text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+        <label htmlFor={props.id ?? fieldId} className="font-mono text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
           {label} {required && <span className="text-amber-500">*</span>}
         </label>
         {cornerAction}
@@ -29,6 +30,7 @@ const FormInput = ({ label, icon: Icon, required, type = 'text', value, onChange
           />
         )}
         <input
+          id={fieldId}
           type={isPassword && show ? 'text' : type}
           required={required}
           value={value}
@@ -44,7 +46,7 @@ const FormInput = ({ label, icon: Icon, required, type = 'text', value, onChange
             type="button"
             onClick={() => setShow(!show)}
             whileTap={{ scale: 0.8 }}
-            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-900 dark:hover:text-white transition-colors cursor-pointer p-0.5 focus:outline-none flex items-center justify-center"
+            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-900 dark:hover:text-white transition-colors cursor-pointer p-0.5 rounded focus-visible:outline-2 focus-visible:outline-offset-4 flex items-center justify-center"
             aria-label={show ? 'Hide password' : 'Show password'}
           >
             <div className="relative w-4 h-4 flex items-center justify-center">
@@ -102,7 +104,7 @@ export default function LoginPage() {
         redirect: false,
       });
 
-      if (res?.error) {
+      if (!res?.ok || res.error) {
         setError('Invalid username or password.');
       } else {
         router.push('/workspace');
@@ -156,7 +158,7 @@ export default function LoginPage() {
               >
                 <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs font-mono flex items-center gap-3">
                   <AlertCircle size={15} className="shrink-0" />
-                  <span>{error}</span>
+                  <span role="alert">{error}</span>
                 </div>
               </motion.div>
             )}
@@ -165,7 +167,15 @@ export default function LoginPage() {
           {/* Login Form */}
           <form onSubmit={handleLogin} className="space-y-5">
             <FormInput
-              label="Username or Email"
+              label="Username or Email" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false}
+              enterKeyHint="next"
+              onKeyDown={(event: React.KeyboardEvent<HTMLInputElement>) => {
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                const field = event.currentTarget;
+                if (!field.reportValidity() || !field.value.trim()) return;
+                field.form?.querySelector<HTMLInputElement>('input[name="password"]')?.focus();
+              }}
               icon={User}
               required
               value={username}
@@ -173,7 +183,8 @@ export default function LoginPage() {
               placeholder="e.g. shaurya or Abhinav123@ietlucknow.ac.in"
             />
             <FormInput
-              label="Password"
+              label="Password" name="password" autoComplete="current-password"
+              enterKeyHint="go"
               type="password"
               icon={Lock}
               required

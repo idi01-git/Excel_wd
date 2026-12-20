@@ -1,3 +1,4 @@
+import { revalidateTag } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -199,6 +200,7 @@ export async function POST(
       request: req
     });
 
+    revalidateTag('publications', { expire: 0 });
     return NextResponse.json({ success: true, comment });
   } catch (error: any) {
     console.error('Add comment error:', error);

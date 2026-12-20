@@ -6,21 +6,19 @@ import BookDetailClient from './BookDetailClient';
 
 export default async function BookDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = await params;
-  const session = await getServerSession(authOptions);
-
-  const book = await db.book.findUnique({
+  const [session, book] = await Promise.all([getServerSession(authOptions), db.book.findUnique({
     where: { id: resolvedParams.id },
     include: {
       reviews: {
         include: {
-          reviewer: true
+          reviewer: { select: { id: true, name: true, username: true, profilePhoto: true } }
         },
         orderBy: {
           upvotesCount: 'desc'
         }
       }
     }
-  });
+  })]);
 
   if (!book) {
     notFound();

@@ -1,8 +1,10 @@
 // src/app/(main)/publications/[slug]/layout.tsx
+import { readArticle as readMetadata } from '@/lib/detail-data';
 import type { Metadata } from 'next';
-import { db } from '@/lib/db';
 import { SITE_URL, generateArticleSchema } from '@/lib/seo';
 import JsonLd from '@/components/seo/JsonLd';
+
+
 
 export async function generateMetadata({
   params,
@@ -12,14 +14,7 @@ export async function generateMetadata({
   const { slug } = await params;
 
   try {
-    const pub = await db.publication.findUnique({
-      where: { slug },
-      include: {
-        author: {
-          select: { name: true },
-        },
-      },
-    });
+    const pub = await readMetadata(slug);
 
     if (!pub) {
       return {
@@ -97,10 +92,7 @@ export default async function PublicationDetailLayout({
 
   let schemaData = null;
   try {
-    const pub = await db.publication.findUnique({
-      where: { slug },
-      include: { author: { select: { name: true } } },
-    });
+    const pub = await readMetadata(slug);
 
     if (pub) {
       const authorName = pub.authorName || pub.author?.name || 'Excelsior Contributor';

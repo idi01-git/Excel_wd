@@ -1,3 +1,4 @@
+import { revalidateTag } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { InteractionType } from '@prisma/client';
 import { db } from '@/lib/db';
@@ -130,6 +131,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
       }
     });
 
+    revalidateTag('publications', { expire: 0 });
     // Query fresh counts and current user's interaction status
     const [grouped, userInteractions] = await Promise.all([
       db.interaction.groupBy({

@@ -1,3 +1,4 @@
+import { readDevList } from '@/lib/dev-public-data';
 // src/app/(main)/page.tsx
 import Script from 'next/script';
 import { db } from '@/lib/db';
@@ -21,19 +22,12 @@ type HomePageData = {
   galleryItems: GalleryItem[];
 };
 
-const globalForHomeDevCache = globalThis as unknown as {
-  __excelsiorDevHomeCache?: { data: HomePageData; expiresAt: number };
-};
-
-async function loadHomePageData(): Promise<HomePageData> {
-  if (
-    process.env.NODE_ENV === 'development' &&
-    globalForHomeDevCache.__excelsiorDevHomeCache &&
-    Date.now() < globalForHomeDevCache.__excelsiorDevHomeCache.expiresAt
-  ) {
-    return globalForHomeDevCache.__excelsiorDevHomeCache.data;
-  }
-
+async function loadHomePageData() {
+  let complete = true;
+  const fallback = <T,>(value: T) => () => {
+    complete = false;
+    return value;
+  };
   let heroCards: HeroCardInput[] = [];
   let eventsItems: any[] | undefined = undefined;
   let testimonialsItems: any[] | undefined = undefined;
@@ -44,10 +38,10 @@ async function loadHomePageData(): Promise<HomePageData> {
 
   try {
     const [rows, shelfItems, libraryCount, featuredGallery] = await Promise.all([
-      db.siteSetting.findMany({ where: { key: { in: [...KEYS] } } }).catch(() => []),
-      db.editorShelfItem.findMany({ orderBy: { displayOrder: 'asc' } }).catch(() => []),
-      db.book.count().catch(() => 62),
-      db.galleryItem.findMany({ where: { isFeaturedOnHome: true }, orderBy: { createdAt: 'desc' } }).catch(() => []),
+      db.siteSetting.findMany({ where: { key: { in: [...KEYS] } } }).catch(fallback<never[]>([])),
+      db.editorShelfItem.findMany({ orderBy: { displayOrder: 'asc' } }).catch(fallback<never[]>([])),
+      db.book.count().catch(fallback(62)),
+      db.galleryItem.findMany({ where: { isFeaturedOnHome: true }, orderBy: { createdAt: 'desc' } }).catch(fallback<never[]>([])),
     ]);
 
     totalLibraryCount = libraryCount || 62;
@@ -86,7 +80,7 @@ async function loadHomePageData(): Promise<HomePageData> {
           orderBy: { date: 'desc' },
           take: 8,
         })
-        .catch(() => []);
+        .catch(fallback<never[]>([]));
 
       if (dbEvents.length > 0) {
         events = dbEvents.map((e) => ({
@@ -121,7 +115,7 @@ async function loadHomePageData(): Promise<HomePageData> {
     const testimonial = settings['home.testimonials'] as { mode?: string; pinnedIds?: string[]; items?: any[] } | undefined;
     if (testimonial?.mode === 'RANDOM' || testimonial?.mode === 'CURATED') {
       const where = testimonial.mode === 'CURATED' ? { id: { in: testimonial.pinnedIds || [] }, message: { not: null } } : { message: { not: null } };
-      const alumni = await db.alumniProfile.findMany({ where, orderBy: { createdAt: 'asc' } }).catch(() => []);
+      const alumni = await db.alumniProfile.findMany({ where, orderBy: { createdAt: 'asc' } }).catch(fallback<never[]>([]));
       if (testimonial.mode === 'RANDOM') {
         for (let index = alumni.length - 1; index > 0; index -= 1) {
           const swapIndex = Math.floor(Math.random() * (index + 1));
@@ -137,6 +131,7 @@ async function loadHomePageData(): Promise<HomePageData> {
       testimonialsItems = testimonial.items;
     }
   } catch (error) {
+    complete = false;
     console.error('Error loading initial site data on server:', error);
   }
 
@@ -150,14 +145,7 @@ async function loadHomePageData(): Promise<HomePageData> {
     galleryItems,
   };
 
-  if (process.env.NODE_ENV === 'development') {
-    globalForHomeDevCache.__excelsiorDevHomeCache = {
-      data,
-      expiresAt: Date.now() + 60_000,
-    };
-  }
-
-  return data;
+  return { data, complete };
 }
 
 export default async function RootPage() {
@@ -169,7 +157,7 @@ export default async function RootPage() {
     shelfSnapshots,
     totalLibraryCount,
     galleryItems,
-  } = await loadHomePageData();
+  } = (await readDevList('home', loadHomePageData, result => result.complete)).data;
 
   return (
     <>

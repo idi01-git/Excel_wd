@@ -1,6 +1,8 @@
 // src/app/(admin)/admin/gallery/page.tsx
 'use client';
 
+import { getResponsiveImageProps } from '@/lib/image-optimization';
+
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'motion/react';
@@ -454,7 +456,7 @@ export default function AdminGalleryPage() {
                 {/* Media Image */}
                 <div className="aspect-[4/3] w-full relative bg-neutral-100 dark:bg-neutral-900 overflow-hidden border-b border-neutral-200 dark:border-neutral-800">
                   <img
-                    src={item.url}
+                    {...getResponsiveImageProps(item.url, 640, {}, '(max-width: 639px) 100vw, 360px')} loading="lazy" decoding="async"
                     alt={item.caption || 'Gallery photo'}
                     className="w-full h-full object-cover"
                   />

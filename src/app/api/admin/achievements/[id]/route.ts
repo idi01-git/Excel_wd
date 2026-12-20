@@ -1,3 +1,4 @@
+import { revalidatePublicContent } from '@/lib/public-cache';
 // src/app/api/admin/achievements/[id]/route.ts
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -53,6 +54,7 @@ export async function PUT(
       request: req,
     });
 
+    revalidatePublicContent('achievements');
     return NextResponse.json({ success: true, achievement: updated });
   } catch (error: any) {
     console.error('Update achievement error:', error);
@@ -94,6 +96,7 @@ export async function DELETE(
       request: req,
     });
 
+    revalidatePublicContent('achievements');
     return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error('Delete achievement error:', error);

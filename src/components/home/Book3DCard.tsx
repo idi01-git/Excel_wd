@@ -17,10 +17,9 @@ import {
 } from '@/components/sections/hardback/hardback-textures';
 import { getOptimizedCoverUrl } from '@/lib/image-optimization';
 import {
-  BOOK_SNAPSHOT_CACHE,
-  getBookSnapshotKey,
-  HERO_IMAGE_CACHE,
-} from '@/lib/cardwall-events';
+  canRenderShelf, detectRenderQuality, disposeBookMaterials, localSnapshots, needsSnapshot,
+  snapshotKey, REST_ANGLE_VARIANTS, type RenderQuality,
+} from '@/lib/shelf-performance';
 
 // ── Physically-Driven Specular Foil Glint Shader ──────────────────────────────
 const sheenVertexShader = `
@@ -308,25 +307,6 @@ const noopEvents: any = () => ({
   update: () => { },
 });
 
-type RenderQuality = 'desktop' | 'balanced' | 'low';
-
-function detectRenderQuality(): RenderQuality {
-  if (typeof window === 'undefined') return 'desktop';
-  if (window.innerWidth >= 768) return 'desktop';
-
-  const device = navigator as Navigator & { deviceMemory?: number };
-  const connection = (navigator as Navigator & {
-    connection?: { effectiveType?: string; saveData?: boolean };
-  }).connection;
-  const lowCapacity =
-    connection?.saveData === true ||
-    connection?.effectiveType === 'slow-2g' ||
-    connection?.effectiveType === '2g' ||
-    (typeof device.deviceMemory === 'number' && device.deviceMemory <= 4) ||
-    navigator.hardwareConcurrency <= 4;
-  return lowCapacity ? 'low' : 'balanced';
-}
-
 function isBookCoverCached(coverImage?: string): boolean {
   if (!coverImage) return true;
   if (typeof window === 'undefined') return false;
@@ -458,14 +438,6 @@ export function Book3DCard({ book, index, paused = false }: Book3DCardProps) {
 
 // ── Shared Single-Canvas Shelf Renderer (1 WebGL context for all 5 books) ────
 
-const REST_ANGLE_VARIANTS = [
-  { y: -0.38, x: 0.08, z: -0.035 },
-  { y: -0.44, x: 0.10, z: -0.048 },
-  { y: -0.35, x: 0.07, z: -0.028 },
-  { y: -0.41, x: 0.09, z: -0.042 },
-  { y: -0.37, x: 0.08, z: -0.032 },
-];
-
 let sharedPageBlockMats: THREE.MeshStandardMaterial[] | null = null;
 function getSharedPageBlockMats(): THREE.MeshStandardMaterial[] {
   if (!sharedPageBlockMats) {
@@ -511,6 +483,7 @@ function ShelfBookMesh({
   }, [book, invalidate]);
 
   const livingSheenMaterial = useMemo(() => {
+    if (!showSheen) return null;
     const foilColor = new THREE.Color(book.foilColor || book.coverTextColor || '#e7b55f');
     return new THREE.ShaderMaterial({
       transparent: true,
@@ -524,7 +497,7 @@ function ShelfBookMesh({
       vertexShader: sheenVertexShader,
       fragmentShader: sheenFragmentShader,
     });
-  }, [book]);
+  }, [book, showSheen]);
 
   const materials = useMemo(() => {
     const backCoverMats: THREE.MeshStandardMaterial[] = [
@@ -569,6 +542,10 @@ function ShelfBookMesh({
       spineWrapMats,
     };
   }, [book, textures]);
+
+  // The page block and textures are shared; these material arrays are per book.
+  useEffect(() => () => disposeBookMaterials(materials), [materials]);
+  useEffect(() => () => livingSheenMaterial?.dispose(), [livingSheenMaterial]);
 
   const localGroupRef = useRef<THREE.Group | null>(null);
 
@@ -624,7 +601,7 @@ function ShelfBookMesh({
         <boxGeometry args={[W, H, COVER_T]} />
       </mesh>
 
-      {showSheen && (
+      {livingSheenMaterial && (
         <mesh
           position={[xCenter, 0, D / 2 + 0.002]}
           material={livingSheenMaterial}
@@ -649,6 +626,8 @@ interface ShelfScissorRendererProps {
   active: boolean;
   isMobile: boolean;
   onMobileFocusChange?: (index: number | null) => void;
+  decodedSnapshots: React.RefObject<Set<string>>;
+  renderQuality: RenderQuality;
   onWebGLReady?: () => void;
 }
 
@@ -662,6 +641,8 @@ function ShelfScissorRenderer({
   active,
   isMobile,
   onMobileFocusChange,
+  decodedSnapshots,
+  renderQuality,
   onWebGLReady,
 }: ShelfScissorRendererProps) {
   const booksCount = books.length;
@@ -670,6 +651,8 @@ function ShelfScissorRenderer({
   const lastMobileFocusRef = useRef<number | null>(null);
   const notifiedReadyRef = useRef(false);
   const captureEnabledRef = useRef(false);
+  const encodingRef = useRef(false);
+  const failedCaptures = useRef(new Set<string>());
 
   useEffect(() => {
     const prevAutoClear = gl.autoClear;
@@ -681,31 +664,38 @@ function ShelfScissorRenderer({
     };
   }, [gl]);
 
-  // Defer snapshot capture until after initial 3D render settles so first-visit
-  // scrolling/rendering has zero toDataURL() overhead.
+  // Let scrolling and hover take priority over the optional GPU readback.
   useEffect(() => {
+    captureEnabledRef.current = false;
+    if (!active || hoveredIndex !== null) return;
+    let timer: number;
     let idleId: number | undefined;
-    const timer = globalThis.setTimeout(() => {
-      const startCapture = () => {
-        captureEnabledRef.current = true;
-        invalidate();
-      };
-      if (typeof window.requestIdleCallback === 'function') {
-        idleId = window.requestIdleCallback(startCapture, { timeout: 1500 });
-      } else {
-        startCapture();
-      }
-    }, 1200);
-
-    return () => {
-      globalThis.clearTimeout(timer);
-      if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') {
-        window.cancelIdleCallback(idleId);
-      }
+    const cancel = () => {
+      captureEnabledRef.current = false;
+      window.clearTimeout(timer);
+      if (idleId !== undefined) window.cancelIdleCallback?.(idleId);
     };
-  }, [invalidate]);
+    const enable = () => {
+      captureEnabledRef.current = true;
+      invalidate();
+    };
+    const schedule = (delay: number) => {
+      cancel();
+      timer = window.setTimeout(() => {
+        if (window.requestIdleCallback) idleId = window.requestIdleCallback(enable, { timeout: 1500 });
+        else enable();
+      }, delay);
+    };
+    schedule(1200);
+    const unsubscribe = scrollX.on('change', () => schedule(250));
+    return () => {
+      cancel();
+      unsubscribe();
+    };
+  }, [active, hoveredIndex, invalidate, scrollX]);
 
   useEffect(() => {
+    if (!active) return;
     let scrollRaf = 0;
     const unsubscribe = scrollX.on('change', () => {
       if (scrollRaf) return;
@@ -739,7 +729,7 @@ function ShelfScissorRenderer({
       window.removeEventListener('resize', onResize);
       slotObserver?.disconnect();
     };
-  }, [scrollX, slotRefs, invalidate]);
+  }, [scrollX, slotRefs, invalidate, active]);
 
   useEffect(() => {
     invalidate();
@@ -747,6 +737,7 @@ function ShelfScissorRenderer({
 
   // Priority 1 disables R3F's default full-canvas render pass so only scissored slots render.
   useFrame((_, delta) => {
+    if (!canRenderShelf(active, document.hidden)) return;
     const canvasEl = gl.domElement;
     const canvasRect = canvasEl.getBoundingClientRect();
     if (canvasRect.width === 0 || canvasRect.height === 0) return;
@@ -754,89 +745,97 @@ function ShelfScissorRenderer({
     const dt = Math.min(delta, 1 / 30);
     let anyMoving = false;
     let renderedAny = false;
-    let capturedSnapshot = false;
-    const pixelRatio = gl.getPixelRatio();
+
     const persp = camera as THREE.PerspectiveCamera;
 
     // 1. Capture at most one un-cached resting 3D book snapshot per idle frame
     // (only after initial render has settled) so first-visit load stays fast.
-    if (captureEnabledRef.current && hoveredIndex === null) {
+    if (captureEnabledRef.current && !encodingRef.current && hoveredIndex === null) {
       for (let j = 0; j < booksCount; j++) {
-      const book = books[j];
-      const group = groupRefs.current[j];
-      const slotEl = slotRefs.current[j];
-      if (!book || !group || !slotEl) continue;
+        const book = books[j];
+        const group = groupRefs.current[j];
+        const slotEl = slotRefs.current[j];
+        if (!book || !group || !slotEl) continue;
 
-      const snapKey = getBookSnapshotKey(book);
-      if (BOOK_SNAPSHOT_CACHE.has(snapKey)) continue;
+        const snapKey = snapshotKey(book, j, renderQuality);
+        if (!needsSnapshot(snapKey, decodedSnapshots.current, failedCaptures.current)) continue;
 
-      const optimizedCover = book.coverImage ? getOptimizedCoverUrl(book.coverImage, 800) : '';
-      const coverLoaded =
-        !optimizedCover ||
-        Boolean(
-          BOOK_IMAGE_CACHE.get(optimizedCover)?.complete ||
-            HERO_IMAGE_CACHE.get(optimizedCover)?.complete ||
-            (book.coverImage && BOOK_IMAGE_CACHE.get(book.coverImage)?.complete)
-        );
-      if (!coverLoaded) continue;
+        const optimizedCover = book.coverImage ? getOptimizedCoverUrl(book.coverImage, 800) : '';
+        const coverLoaded =
+          !optimizedCover ||
+          Boolean(
+            BOOK_IMAGE_CACHE.get(optimizedCover)?.complete ||
+              (book.coverImage && BOOK_IMAGE_CACHE.get(book.coverImage)?.complete)
+          );
+        if (!coverLoaded) continue;
 
-      const capW = slotEl.offsetWidth || 330;
-      const capH = slotEl.offsetHeight || 520;
-      if (capW <= 0 || capH <= 0 || capW > canvasRect.width || capH > canvasRect.height) continue;
+        const capW = slotEl.offsetWidth || 330;
+        const capH = slotEl.offsetHeight || 520;
+        if (capW <= 0 || capH <= 0 || capW > canvasRect.width || capH > canvasRect.height) continue;
 
-      const rest = REST_ANGLE_VARIANTS[j % REST_ANGLE_VARIANTS.length];
-      const prevRx = group.rotation.x;
-      const prevRy = group.rotation.y;
-      const prevRz = group.rotation.z;
-      const prevPy = group.position.y;
-      const prevPz = group.position.z;
+        const rest = REST_ANGLE_VARIANTS[j % REST_ANGLE_VARIANTS.length];
+        const prevRx = group.rotation.x;
+        const prevRy = group.rotation.y;
+        const prevRz = group.rotation.z;
+        const prevPy = group.position.y;
+        const prevPz = group.position.z;
 
-      group.rotation.set(rest.x, rest.y, rest.z);
-      group.position.set(0, 0, 0);
+        group.rotation.set(rest.x, rest.y, rest.z);
+        group.position.set(0, 0, 0);
 
-      if (Math.abs(persp.aspect - capW / capH) > 1e-4) {
-        persp.aspect = capW / capH;
-        persp.updateProjectionMatrix();
-      }
+        if (Math.abs(persp.aspect - capW / capH) > 1e-4) {
+          persp.aspect = capW / capH;
+          persp.updateProjectionMatrix();
+        }
 
-      gl.setScissorTest(false);
-      gl.setClearColor(0x000000, 0);
-      gl.clear(true, true, true);
-      gl.setScissorTest(true);
-      gl.setViewport(0, 0, capW, capH);
-      gl.setScissor(0, 0, capW, capH);
-      gl.clearDepth();
+        gl.setScissorTest(false);
+        gl.setClearColor(0x000000, 0);
+        gl.clear(true, true, true);
+        gl.setScissorTest(true);
+        gl.setViewport(0, 0, capW, capH);
+        gl.setScissor(0, 0, capW, capH);
+        gl.clearDepth();
 
-      group.visible = true;
-      gl.render(scene, persp);
-      group.visible = false;
+        group.visible = true;
+        gl.render(scene, persp);
+        group.visible = false;
 
-      try {
-        const sx = 0;
-        const sw = Math.round(capW * pixelRatio);
-        const sh = Math.round(capH * pixelRatio);
-        const sy = gl.domElement.height - sh;
-        if (sw > 0 && sh > 0 && sy >= 0 && sw <= gl.domElement.width) {
-          const out = document.createElement('canvas');
-          out.width = sw;
-          out.height = sh;
-          const outCtx = out.getContext('2d');
-          if (outCtx) {
-            outCtx.drawImage(gl.domElement, sx, sy, sw, sh, 0, 0, sw, sh);
-            const dataUrl = out.toDataURL('image/webp', 0.92);
-            if (dataUrl && dataUrl.length > 64) {
-              BOOK_SNAPSHOT_CACHE.set(snapKey, dataUrl);
-              capturedSnapshot = true;
+        try {
+          const pixelRatio = gl.getPixelRatio();
+          const sx = 0;
+          const sw = Math.round(capW * pixelRatio);
+          const sh = Math.round(capH * pixelRatio);
+          const sy = gl.domElement.height - sh;
+          if (sw > 0 && sh > 0 && sy >= 0 && sw <= gl.domElement.width) {
+            const out = document.createElement('canvas');
+            out.width = sw;
+            out.height = sh;
+            const outCtx = out.getContext('2d');
+            if (outCtx) {
+              outCtx.drawImage(gl.domElement, sx, sy, sw, sh, 0, 0, sw, sh);
+              encodingRef.current = true;
+              out.toBlob((blob) => {
+                const finish = (value?: string) => {
+                  if (value) localSnapshots.set(snapKey, value);
+                  else failedCaptures.current.add(snapKey);
+                  encodingRef.current = false;
+                  if (captureEnabledRef.current) invalidate();
+                };
+                if (!blob?.size) return finish();
+                const reader = new FileReader();
+                reader.onloadend = () => finish(typeof reader.result === 'string' ? reader.result : undefined);
+                reader.readAsDataURL(blob);
+              }, 'image/webp', 0.92);
             }
           }
+        } catch {
+          encodingRef.current = false;
+          failedCaptures.current.add(snapKey);
         }
-      } catch {
-        // Ignore canvas export errors
-      }
 
-      group.rotation.set(prevRx, prevRy, prevRz);
-      group.position.set(0, prevPy, prevPz);
-      break;
+        group.rotation.set(prevRx, prevRy, prevRz);
+        group.position.set(0, prevPy, prevPz);
+        break;
       }
     }
 
@@ -954,7 +953,7 @@ function ShelfScissorRenderer({
       requestAnimationFrame(() => onWebGLReady?.());
     }
 
-    if ((anyMoving && active) || capturedSnapshot) {
+    if (anyMoving && active) {
       invalidate();
     }
   }, 1);
@@ -969,6 +968,8 @@ export interface BookShelfCanvasProps {
   scrollX: MotionValue<number>;
   paused?: boolean;
   onMobileFocusChange?: (index: number | null) => void;
+  decodedSnapshots: React.RefObject<Set<string>>;
+  renderQuality: RenderQuality;
   onWebGLReady?: () => void;
 }
 
@@ -979,18 +980,12 @@ export function BookShelfCanvas({
   scrollX,
   paused = false,
   onMobileFocusChange,
+  decodedSnapshots,
+  renderQuality,
   onWebGLReady,
 }: BookShelfCanvasProps) {
-  const [renderQuality, setRenderQuality] = useState<RenderQuality>(detectRenderQuality);
   const groupRefs = useRef<(THREE.Group | null)[]>([]);
   const sheenRefs = useRef<(THREE.ShaderMaterial | null)[]>([]);
-
-  useEffect(() => {
-    const updateQuality = () => setRenderQuality(detectRenderQuality());
-    updateQuality();
-    window.addEventListener('resize', updateQuality);
-    return () => window.removeEventListener('resize', updateQuality);
-  }, []);
 
   const dpr: [number, number] =
     renderQuality === 'desktop' ? [1, 2] : renderQuality === 'low' ? [1, 1.25] : [1, 1.5];
@@ -1056,6 +1051,8 @@ export function BookShelfCanvas({
         sheenRefs={sheenRefs}
         hoveredIndex={hoveredIndex}
         scrollX={scrollX}
+        decodedSnapshots={decodedSnapshots}
+        renderQuality={renderQuality}
         active={!paused}
         isMobile={!isDesktopQuality}
         onMobileFocusChange={onMobileFocusChange}

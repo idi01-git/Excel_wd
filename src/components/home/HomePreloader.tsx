@@ -113,17 +113,8 @@ export default function HomePreloader({ heroCards = [], shelfBooks, onComplete }
         .slice(0, 6);
       const targets = heroImages.length > 0 ? heroImages : FALLBACK_HERO_IMAGES;
 
-      // Also warm the 5 book cover URLs over the network (without importing Three.js)
-      // so if the user scrolls down early, the cover images are already in browser cache.
-      const bookCoverTargets = (shelfBooks ?? [])
-        .slice(0, 5)
-        .map((book) => (book.coverImage ? getOptimizedCoverUrl(book.coverImage, 800) : ''))
-        .filter(Boolean);
-
-      await Promise.allSettled([
-        ...targets.map(preloadHeroImage),
-        ...bookCoverTargets.map((src) => preloadHeroImage(src)),
-      ]);
+      // Shelf covers are warmed after the entrance or on approach by LibraryShelf.
+      await Promise.allSettled(targets.map(preloadHeroImage));
     };
 
     const runSequence = async () => {

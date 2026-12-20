@@ -17,7 +17,7 @@ import {
   RefreshCw,
   Sparkles,
 } from 'lucide-react';
-import { Wordmark } from '@/components/Navbar';
+import { Wordmark } from '@/components/Wordmark';
 
 export default function ForgotPasswordPage() {
   const router = useRouter();

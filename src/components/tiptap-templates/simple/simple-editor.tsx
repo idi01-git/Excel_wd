@@ -1001,8 +1001,12 @@ export function SimpleEditor({
     "main"
   )
   const toolbarRef = useRef<HTMLDivElement>(null)
-  const [saveStatus, setSaveStatus] = useState<string>("Saved")
-  const [isDirty, setIsDirty] = useState<boolean>(false)
+  const firstDirtyAt = useRef<number | null>(null)
+  const [revision, setRevision] = useState(0)
+  const [savedRevision, setSavedRevision] = useState(0)
+  const latestRevision = useRef(0)
+  const callbacks = useRef({ onAutoSave, onSaveStatusChange })
+  useEffect(() => { callbacks.current = { onAutoSave, onSaveStatusChange } }, [onAutoSave, onSaveStatusChange])
 
   const isEditable = status === 'DRAFT' || status === 'REJECTED'
 
@@ -1050,35 +1054,53 @@ export function SimpleEditor({
     ],
     content: initialContent || content,
     onUpdate({ editor }) {
-      setIsDirty(true)
-      setSaveStatus("Unsaved changes...")
+      setRevision(++latestRevision.current)
+      firstDirtyAt.current ??= Date.now()
       if (onSaveStatusChange) onSaveStatusChange("Unsaved changes...")
       if (onChange) onChange(editor.getJSON())
     }
   })
 
-  // Debounced auto-save effect
+  // Stop a pending timer after a manual save of the current document.
   useEffect(() => {
-    if (!isDirty || !editor || !onAutoSave) return
+    if (!editor || !latestRevision.current || !initialContent) return
+    if (JSON.stringify(initialContent) === JSON.stringify(editor.getJSON())) {
+      setSavedRevision(latestRevision.current)
+      firstDirtyAt.current = null
+      callbacks.current.onSaveStatusChange?.("Saved")
+    }
+  }, [initialContent, editor])
 
+  // Save after five idle seconds or fifteen seconds of continuous typing.
+  useEffect(() => {
+    if (revision === savedRevision || !editor) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener("beforeunload", warn)
+    const elapsed = Date.now() - (firstDirtyAt.current ?? Date.now())
     const timer = setTimeout(async () => {
-      setSaveStatus("Saving...")
-      if (onSaveStatusChange) onSaveStatusChange("Saving...")
+      const { onAutoSave, onSaveStatusChange } = callbacks.current
+      if (!onAutoSave) return
+      firstDirtyAt.current = null
+      onSaveStatusChange?.("Saving...")
       try {
-        const json = editor.getJSON()
-        await onAutoSave(json)
-        setSaveStatus("Saved")
-        if (onSaveStatusChange) onSaveStatusChange("Saved")
-        setIsDirty(false)
+        await onAutoSave(editor.getJSON())
+        if (latestRevision.current !== revision) return
+        setSavedRevision(revision)
+        onSaveStatusChange?.("Saved")
       } catch (error) {
+        if (latestRevision.current !== revision) return
         console.error("Auto save error:", error)
-        setSaveStatus("Failed to save")
-        if (onSaveStatusChange) onSaveStatusChange("Failed to save")
+        onSaveStatusChange?.("Failed to save")
       }
-    }, 5000)
-
-    return () => clearTimeout(timer)
-  }, [isDirty, editor, onAutoSave, onSaveStatusChange])
+    }, Math.max(0, Math.min(5000, 15000 - elapsed)))
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener("beforeunload", warn)
+    }
+  }, [revision, savedRevision, editor])
 
   const rect = useCursorVisibility({
     editor,

@@ -36,7 +36,8 @@ export default function EditorsShelfClient({
     const targetWidth = getShelfCoverTargetWidth();
     const order = getCenterOutOrder(
       initialBooks.length,
-      Math.floor(initialBooks.length / 2)
+      Math.floor(initialBooks.length / 2),
+      3
     );
     for (let idx = 0; idx < order.length; idx++) {
       const book = initialBooks[order[idx]];

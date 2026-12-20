@@ -1,3 +1,4 @@
+import { revalidatePublicContent } from '@/lib/public-cache';
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getServerSession } from 'next-auth';
@@ -39,10 +40,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         rating: rating || 5,
       },
       include: {
-        reviewer: true
+        reviewer: { select: { id: true, name: true, username: true, profilePhoto: true } }
       }
     });
 
+    revalidatePublicContent('library');
     return NextResponse.json({ success: true, review });
   } catch (error: any) {
     console.error('Submit review error:', error);
