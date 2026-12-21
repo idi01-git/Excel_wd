@@ -1,10 +1,10 @@
 'use client';
 
+import { flushSync } from 'react-dom';
 import { useTheme } from 'next-themes';
 import { SunIcon, MoonIcon } from 'lucide-react';
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { flushSync } from 'react-dom';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 
 type ViewTransitionCapableDocument = Document & {
   startViewTransition?: (callback: () => void | Promise<void>) => {
@@ -14,6 +14,7 @@ type ViewTransitionCapableDocument = Document & {
 };
 
 export default function ThemeToggle() {
+  const reduce = useReducedMotion();
   const [mounted, setMounted] = useState(false);
   const { setTheme, resolvedTheme } = useTheme();
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -30,16 +31,22 @@ export default function ThemeToggle() {
       if (isTransitioningRef.current) return;
       const nextTheme = isDark ? 'light' : 'dark';
 
+      let applied = false;
+      const applyTheme = () => {
+        if (applied) return;
+        applied = true;
+        document.documentElement.setAttribute('data-theme', nextTheme);
+        flushSync(() => setTheme(nextTheme));
+        window.dispatchEvent(new CustomEvent('theme-change', { detail: { theme: nextTheme } }));
+      };
+
       // Fallback if View Transitions API is not supported or user prefers reduced motion
       const doc = document as ViewTransitionCapableDocument;
       if (
         !doc.startViewTransition ||
         window.matchMedia('(prefers-reduced-motion: reduce)').matches
       ) {
-        setTheme(nextTheme);
-        window.dispatchEvent(
-          new CustomEvent('theme-change', { detail: { theme: nextTheme } })
-        );
+        applyTheme();
         return;
       }
 
@@ -69,28 +76,9 @@ export default function ThemeToggle() {
         ) + 40;
 
       try {
-        const transition = doc.startViewTransition(async () => {
-          flushSync(() => {
-            setTheme(nextTheme);
-          });
-          if (nextTheme === 'dark') {
-            document.documentElement.classList.add('dark');
-            document.documentElement.setAttribute('data-theme', 'dark');
-          } else {
-            document.documentElement.classList.remove('dark');
-            document.documentElement.setAttribute('data-theme', 'light');
-          }
-          window.dispatchEvent(
-            new CustomEvent('theme-change', { detail: { theme: nextTheme } })
-          );
-        });
-
+        const transition = doc.startViewTransition(applyTheme);
         await transition.ready;
 
-        // Silk-smooth full-screen circular reveal: 900ms symmetric
-        // accelerate-decelerate curve. Slow start lets the circle bloom from
-        // the button, the long glide covers the screen without a visible
-        // velocity jump, and the gentle settle erases any edge shimmer.
         const animation = document.documentElement.animate(
           {
             clipPath: [
@@ -99,7 +87,7 @@ export default function ThemeToggle() {
             ],
           },
           {
-            duration: 900,
+            duration: 800,
             easing: 'cubic-bezier(0.45, 0.05, 0.25, 1)',
             pseudoElement: '::view-transition-new(root)',
           }
@@ -107,7 +95,7 @@ export default function ThemeToggle() {
 
         await animation.finished;
       } catch {
-        setTheme(nextTheme);
+        applyTheme();
       } finally {
         isTransitioningRef.current = false;
       }
@@ -132,27 +120,20 @@ export default function ThemeToggle() {
       aria-label={`Switch to ${isDark ? 'light' : 'dark'} mode`}
       title={`Switch to ${isDark ? 'light' : 'dark'} mode`}
     >
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.div
-          key={isDark ? 'dark' : 'light'}
-          initial={{ rotate: -70, scale: 0.4, opacity: 0 }}
-          animate={{ rotate: 0, scale: 1, opacity: 1 }}
-          exit={{ rotate: 70, scale: 0.4, opacity: 0 }}
-          transition={{
-            type: 'spring',
-            stiffness: 380,
-            damping: 24,
-            mass: 0.7,
-          }}
-          className="flex items-center justify-center pointer-events-none"
-        >
-          {isDark ? (
-            <SunIcon size={15} strokeWidth={2.2} className="text-amber-300 dark:text-neutral-100" />
-          ) : (
-            <MoonIcon size={15} strokeWidth={2.2} className="text-slate-800 dark:text-slate-200" />
-          )}
-        </motion.div>
-      </AnimatePresence>
+      {[SunIcon, MoonIcon].map((Icon, index) => {
+        const visible = index === (isDark ? 0 : 1);
+        return (
+          <motion.span
+            key={index}
+            initial={false}
+            animate={{ rotate: visible ? 0 : -70, scale: visible ? 1 : 0.4, opacity: visible ? 1 : 0 }}
+            transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 380, damping: 24, mass: 0.7 }}
+            className="pointer-events-none absolute inset-0 grid place-items-center"
+          >
+            <Icon size={15} strokeWidth={2.2} className="text-slate-800 dark:text-neutral-100" />
+          </motion.span>
+        );
+      })}
     </motion.button>
   );
 }

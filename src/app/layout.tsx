@@ -10,7 +10,6 @@ import {
   Martel,
   Noto_Serif_Devanagari,
   Cormorant_Garamond,
-  Italianno,
 } from 'next/font/google';
 import './globals.css';
 import { Suspense } from 'react';
@@ -81,13 +80,6 @@ const notoSerifDevanagari = Noto_Serif_Devanagari({
   variable: '--font-noto-devanagari',
   display: 'swap',
   preload: false,
-});
-
-const italianno = Italianno({
-  subsets: ['latin'],
-  weight: '400',
-  variable: '--font-calligraphy',
-  display: 'swap',
 });
 
 import JsonLd from '@/components/seo/JsonLd';
@@ -172,7 +164,6 @@ export default function RootLayout({
         rozhaOne.variable,
         martel.variable,
         notoSerifDevanagari.variable,
-        italianno.variable,
         geistSans.variable,
         geistMono.variable,
         "font-sans"

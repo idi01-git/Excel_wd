@@ -664,6 +664,35 @@ function ShelfScissorRenderer({
     };
   }, [gl]);
 
+  // Submit shader links while the shelf is approaching. compile() queues the
+  // programs without polling disposed materials if navigation interrupts warmup.
+  useEffect(() => {
+    if (active || notifiedReadyRef.current || document.hidden) return;
+    let frame = requestAnimationFrame(() => {
+      if (document.hidden || gl.getContext().isContextLost()) return;
+      gl.compile(scene, camera);
+      // Spread first-use uploads over separate frames, nearest books first.
+      const maps = new Set<THREE.Texture>();
+      scene.traverse(object => {
+        if (!(object instanceof THREE.Mesh)) return;
+        const list = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of list) {
+          if (material.map) maps.add(material.map);
+        }
+      });
+      const pending = maps.values();
+      const upload = () => {
+        if (document.hidden || gl.getContext().isContextLost()) return;
+        const next = pending.next();
+        if (next.done) return;
+        gl.initTexture(next.value);
+        frame = requestAnimationFrame(upload);
+      };
+      frame = requestAnimationFrame(upload);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, books, camera, gl, scene, renderQuality]);
+
   // Let scrolling and hover take priority over the optional GPU readback.
   useEffect(() => {
     captureEnabledRef.current = false;
@@ -687,8 +716,11 @@ function ShelfScissorRenderer({
       }, delay);
     };
     schedule(1200);
-    const unsubscribe = scrollX.on('change', () => schedule(250));
+    const deferCapture = () => schedule(300);
+    const unsubscribe = scrollX.on('change', deferCapture);
+    window.addEventListener('scroll', deferCapture, { passive: true });
     return () => {
+      window.removeEventListener('scroll', deferCapture);
       cancel();
       unsubscribe();
     };
@@ -696,14 +728,8 @@ function ShelfScissorRenderer({
 
   useEffect(() => {
     if (!active) return;
-    let scrollRaf = 0;
-    const unsubscribe = scrollX.on('change', () => {
-      if (scrollRaf) return;
-      scrollRaf = requestAnimationFrame(() => {
-        scrollRaf = 0;
-        invalidate();
-      });
-    });
+    // R3F already batches invalidations into the next render frame.
+    const unsubscribe = scrollX.on('change', () => invalidate());
     const onResize = () => invalidate();
     window.addEventListener('resize', onResize);
 
@@ -725,7 +751,6 @@ function ShelfScissorRenderer({
 
     return () => {
       unsubscribe();
-      if (scrollRaf) cancelAnimationFrame(scrollRaf);
       window.removeEventListener('resize', onResize);
       slotObserver?.disconnect();
     };
@@ -743,6 +768,8 @@ function ShelfScissorRenderer({
     if (canvasRect.width === 0 || canvasRect.height === 0) return;
 
     const dt = Math.min(delta, 1 / 30);
+    const poseAlpha = 1 - Math.exp(-5.5 * dt);
+    const sheenAlpha = 1 - Math.exp(-4.5 * dt);
     let anyMoving = false;
     let renderedAny = false;
 
@@ -888,14 +915,14 @@ function ShelfScissorRenderer({
       const targetProgress = isHovered ? 1.0 : 0.0;
 
       if (active) {
-        group.rotation.y = THREE.MathUtils.damp(group.rotation.y, targetRotY, 5.5, dt);
-        group.rotation.x = THREE.MathUtils.damp(group.rotation.x, targetRotX, 5.5, dt);
-        group.rotation.z = THREE.MathUtils.damp(group.rotation.z, targetRotZ, 5.5, dt);
-        group.position.y = THREE.MathUtils.damp(group.position.y, targetPosY, 5.5, dt);
-        group.position.z = THREE.MathUtils.damp(group.position.z, targetPosZ, 5.5, dt);
+        group.rotation.y = THREE.MathUtils.lerp(group.rotation.y, targetRotY, poseAlpha);
+        group.rotation.x = THREE.MathUtils.lerp(group.rotation.x, targetRotX, poseAlpha);
+        group.rotation.z = THREE.MathUtils.lerp(group.rotation.z, targetRotZ, poseAlpha);
+        group.position.y = THREE.MathUtils.lerp(group.position.y, targetPosY, poseAlpha);
+        group.position.z = THREE.MathUtils.lerp(group.position.z, targetPosZ, poseAlpha);
 
         const prevProg = progressRefs.current[i] ?? 0;
-        const nextProg = THREE.MathUtils.damp(prevProg, targetProgress, 4.5, dt);
+        const nextProg = THREE.MathUtils.lerp(prevProg, targetProgress, sheenAlpha);
         progressRefs.current[i] = nextProg;
 
         const sheenMat = sheenRefs.current[i];

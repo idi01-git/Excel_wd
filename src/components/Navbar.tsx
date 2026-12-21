@@ -367,14 +367,18 @@ export default function Navbar() {
   }, [dropdownOpen]);
 
   useEffect(() => {
+    if (pathname !== "/") return;
+    let pastThreshold: boolean | undefined;
     const onScroll = () => {
       const isScrolled = window.scrollY > 15;
-      setScrolled((prev) => (prev !== isScrolled ? isScrolled : prev));
+      if (isScrolled === pastThreshold) return;
+      pastThreshold = isScrolled;
+      setScrolled(isScrolled);
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     onScroll();
     return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  }, [pathname]);
 
   const isHome = pathname === '/';
   const isActive = (path: string) => pathname === path || pathname.startsWith(path + '/');

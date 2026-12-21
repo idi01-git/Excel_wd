@@ -431,9 +431,12 @@ export function getFontStacks(book: BookData) {
   const isHindi =
     book.language === 'hi' ||
     /[ऀ-ॿ]/.test(book.title + book.author + (book.excerpt || ''));
+  const devanagari = isHindi && typeof document !== "undefined"
+    ? getComputedStyle(document.documentElement).getPropertyValue("--font-noto-devanagari").trim()
+    : "";
   return {
     serif: isHindi
-      ? `"Rozha One", "Martel", "Noto Serif Devanagari", "Lora", Georgia, serif`
+      ? `${devanagari || '"Noto Serif Devanagari"'}, Georgia, serif`
       : `"Playfair Display", "Lora", "Cormorant Garamond", Georgia, serif`,
     sans: isHindi
       ? `"Noto Sans Devanagari", "Outfit", "Inter", sans-serif`
@@ -949,14 +952,14 @@ export function makeInsidePageTexture(book: BookData): THREE.CanvasTexture {
   // Excerpt
   ctx.fillStyle = '#1a1208';
   const excerptText = book.excerpt ? `"${book.excerpt.trim()}"` : (book.synopsis ? `"${book.synopsis.trim()}"` : '');
-  const excerptAvailable = W - 140;
-  const excerptFont = (s: number) => `italic 500 ${s}px ${fonts.serif}`;
+  const excerptAvailable = W - 86;
+  const excerptFont = (s: number) => `${book.language === 'hi' ? 400 : 600} ${s}px ${fonts.serif}`;
   let excerptLines: string[] = [];
   let excerptSize = 38;
-  for (let s = 42; s >= 20; s -= 2) {
+  for (let s = 52; s >= 20; s -= 2) {
     ctx.font = excerptFont(s);
     const candidate = wrapLines(ctx, excerptText, excerptAvailable);
-    if (candidate.length <= 6) {
+    if (candidate.length * s * 1.45 <= 500) {
       excerptLines = candidate;
       excerptSize = s;
       break;
@@ -975,12 +978,12 @@ export function makeInsidePageTexture(book: BookData): THREE.CanvasTexture {
 
   // Foot meta
   ctx.fillStyle = '#3a2a14';
-  ctx.font = `600 16px ${fonts.mono}`;
-  ctx.globalAlpha = 0.75;
+  ctx.font = `600 22px ${fonts.serif}`;
+  ctx.globalAlpha = 0.9;
   ctx.fillText(
     `${book.title}  ·  ${book.author}`,
     W / 2,
-    H - 96
+    H - 96, W - 72
   );
   ctx.globalAlpha = 1;
 
@@ -1030,7 +1033,7 @@ export function makeInsideCoverTexture(book: BookData): THREE.CanvasTexture {
   const headerText = book.leftPageHeader || 'FROM THE SHELF OF EXCELSIOR';
   ctx.font = `600 15px ${fonts.mono}`;
   ctx.globalAlpha = 0.75;
-  ctx.fillText(headerText, W / 2, H / 2 - 96);
+  ctx.fillText(headerText, W / 2, H / 2 - 170, W - 90);
   ctx.globalAlpha = 1;
 
   // Title
@@ -1038,7 +1041,7 @@ export function makeInsideCoverTexture(book: BookData): THREE.CanvasTexture {
   const titleFont = (s: number) => `700 ${s}px ${fonts.serif}`;
   let lines: string[] = [];
   let titleSize = 36;
-  for (let s = 36; s >= 22; s -= 2) {
+  for (let s = 54; s >= 22; s -= 2) {
     ctx.font = titleFont(s);
     const candidate = wrapLines(ctx, book.title, titleAvailable);
     if (candidate.length <= 3) {
@@ -1053,15 +1056,15 @@ export function makeInsideCoverTexture(book: BookData): THREE.CanvasTexture {
     lines = wrapLines(ctx, book.title, titleAvailable);
   }
   ctx.font = titleFont(titleSize);
-  const lineH = titleSize * 1.25;
+  const lineH = titleSize * 1.4;
   const totalH = lineH * lines.length;
   const startY = H / 2 - totalH / 2 + lineH / 2;
   lines.forEach((l, i) => ctx.fillText(l, W / 2, startY + i * lineH));
 
   // Author
-  ctx.font = `600 20px ${fonts.sans}`;
   ctx.globalAlpha = 0.85;
-  ctx.fillText(book.author, W / 2, H / 2 + 64);
+  ctx.font = `500 32px ${fonts.serif}`;
+  ctx.fillText(book.author, W / 2, H / 2 + totalH / 2 + 54, W - 90);
   ctx.globalAlpha = 1;
 
   const insideCoverTex = new THREE.CanvasTexture(canvas);

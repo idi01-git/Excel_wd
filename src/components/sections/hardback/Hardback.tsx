@@ -597,7 +597,7 @@ export default function Hardback({
     <section
       ref={sectionRef}
       aria-label="Hardback 3D Interactive Bookshelf Section"
-      className="relative isolate w-full h-screen overflow-hidden select-none touch-none bg-[#f5efe2] text-[#1a1310] dark:bg-[#1a130a] dark:text-[#f3ecd8]"
+      className="relative isolate w-full h-screen max-md:h-[calc(100dvh-80px)] overflow-hidden select-none touch-none bg-[#f5efe2] text-[#1a1310] dark:bg-[#1a130a] dark:text-[#f3ecd8]"
       style={{
         cursor: 'default',
       }}
@@ -697,7 +697,7 @@ export default function Hardback({
 
         <div
           ref={subtitleRef}
-          className="mt-3 text-center whitespace-nowrap tracking-[0.025em] italic font-normal shelf-subtle-reveal text-[rgba(26,19,16,0.75)] dark:text-[rgba(245,239,226,0.72)]"
+          className="mt-3 text-center text-balance max-w-full leading-relaxed tracking-[0.025em] italic font-normal shelf-subtle-reveal text-[rgba(26,19,16,0.75)] dark:text-[rgba(245,239,226,0.72)]"
           style={{
             fontFamily: 'var(--font-lora), Georgia, serif',
             fontSize: 'clamp(13px, 1.15vw, 16px)',
@@ -712,7 +712,7 @@ export default function Hardback({
           className="mt-6 flex flex-col md:flex-row items-center gap-2 md:gap-3 text-[13px] md:text-[14px] font-medium shelf-subtle-reveal text-[#9a5e2c] dark:text-[#d4a25a]"
           style={{
             fontFamily:
-              'var(--font-martel), var(--font-noto-devanagari), var(--font-lora), Georgia, serif',
+              'var(--font-lora), var(--font-noto-devanagari), Georgia, serif',
             letterSpacing: '0.03em',
             animationDelay: '1.6s',
           }}
@@ -735,7 +735,7 @@ export default function Hardback({
           text-[#1a1310] dark:text-[#f3ecd8]
           md:top-1/2 md:-translate-y-1/2 md:translate-x-0 md:left-[calc(50%+3.5vw)]
           md:w-[min(440px,38vw)] md:max-h-[78vh] md:bottom-auto
-          top-[56vh] bottom-[3vh] left-1/2 -translate-x-1/2 w-[92vw] max-w-[520px]
+          top-[56%] bottom-[max(3%,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 w-[92vw] max-w-[520px]
           overflow-y-auto touch-pan-y overscroll-contain"
         style={{
           visibility: 'hidden',
@@ -770,7 +770,8 @@ export default function Hardback({
             className="mt-2.5 md:mt-3.5 text-[clamp(25px,7vw,42px)] leading-[1.12] tracking-[-0.025em] font-medium text-foreground w-full line-clamp-2 md:line-clamp-none"
             style={{
               fontFamily:
-                'var(--font-playfair), var(--font-rozha), var(--font-martel), Georgia, serif',
+                'var(--font-playfair), var(--font-noto-devanagari), Georgia, serif',
+              ...(selectedBook.language === 'hi' && { lineHeight: 1.45, letterSpacing: 0, fontWeight: 700 }),
             }}
           >
             {selectedBook.title}
@@ -790,7 +791,7 @@ export default function Hardback({
             className="mt-1.5 md:mt-2 text-[clamp(14px,3.8vw,16px)] tracking-[0.02em] text-[rgba(26,19,16,0.9)] dark:text-[rgba(243,236,216,0.95)]"
             style={{
               fontFamily:
-                'var(--font-lora), var(--font-martel), Georgia, serif',
+                'var(--font-lora), var(--font-noto-devanagari), Georgia, serif',
             }}
           >
             <span className="italic opacity-70 font-normal">by</span>{' '}
@@ -802,7 +803,7 @@ export default function Hardback({
             className="mt-4 md:mt-5 w-full leading-[1.7] line-clamp-4 md:line-clamp-none text-[clamp(14px,3.8vw,16.5px)] text-[rgba(26,19,16,0.88)] dark:text-[rgba(243,236,216,0.90)]"
             style={{
               fontFamily:
-                'var(--font-lora), var(--font-martel), Georgia, serif',
+                'var(--font-lora), var(--font-noto-devanagari), Georgia, serif',
             }}
           >
             {selectedBook.synopsis}
@@ -813,7 +814,8 @@ export default function Hardback({
             className="mt-4 md:mt-5 w-full pl-3.5 md:pl-4 border-l-2 border-amber-500/50 dark:border-amber-300/40 italic leading-[1.65] line-clamp-3 md:line-clamp-none text-[clamp(13px,3.5vw,15.5px)] text-[rgba(26,19,16,0.82)] dark:text-[rgba(243,236,216,0.88)]"
             style={{
               fontFamily:
-                'var(--font-lora), var(--font-martel), Georgia, serif',
+                'var(--font-lora), var(--font-noto-devanagari), Georgia, serif',
+              fontStyle: selectedBook.language === 'hi' ? 'normal' : undefined,
             }}
           >
             "{selectedBook.excerpt}"

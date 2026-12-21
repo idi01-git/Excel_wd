@@ -28,9 +28,7 @@ import {
 } from './hardback-data';
 
 // Responsive offsets for mobile
-const MOBILE_OPEN_POS_X = -0.05;
-const MOBILE_OPEN_POS_Y = -0.3;
-const MOBILE_OPEN_POS_Z = 1.35;
+
 
 // Constants for entrance animation
 const ENTRANCE_DURATION = 2.0;
@@ -324,9 +322,15 @@ function BookManager({
     const stagger = Math.min(ENTRANCE_STAGGER, (ENTRANCE_DURATION - 0.4) / Math.max(1, end - start - 1));
 
     // Target coordinates for open book
-    const openX = isMobile ? MOBILE_OPEN_POS_X : OPEN_POS_X;
-    const openY = isMobile ? MOBILE_OPEN_POS_Y : OPEN_POS_Y;
-    const openZ = isMobile ? MOBILE_OPEN_POS_Z : OPEN_POS_Z;
+    // Fit the two pages in the area above the mobile details panel (56%).
+    const { width, height } = _state.size;
+    const depth = 10.5;
+    const viewHeight = 2 * depth * Math.tan(CAMERA_CONFIG.fov * Math.PI / 360);
+    const tilt = _state.camera.rotation.x;
+    const rise = viewHeight * 0.19;
+
+    let hoverAnimating = false;
+    const perBookEnter = Math.max(0.4, ENTRANCE_DURATION - (end - start - 1) * stagger);
 
     // 2. Iterate each book and calculate physical transforms
     for (let i = start; i < end; i++) {
@@ -348,15 +352,12 @@ function BookManager({
       let rotX = 0;
       let rotY = shelfRotY;
       let openAngle = 0;
+      let scale = 1;
       let bookOpacity = 1.0;
 
       // ── ENTRANCE ANIMATION ──────────────────────────────
       if (mode === 'entering') {
         const startSec = (i - start) * stagger;
-        const perBookEnter = Math.max(
-          0.4,
-          ENTRANCE_DURATION - (end - start - 1) * stagger
-        );
         const localT = clamp01(
           (enterProgress * ENTRANCE_DURATION - startSec) / perBookEnter
         );
@@ -379,12 +380,22 @@ function BookManager({
           const moveT = smoothstep(openProgress, 0.0, 0.6);
           const openT = smoothstep(openProgress, 0.45, 1.0);
 
+          const fit = Math.min(viewHeight * width / Math.max(height, 1) * 0.88 / (2 * book.width),
+            viewHeight * 0.40 / book.height);
+          const openX = isMobile ? book.width * fit * 0.49 : OPEN_POS_X;
+          const openY = isMobile
+            ? _state.camera.position.y + depth * Math.sin(tilt) + rise * Math.cos(tilt) - book.height / 2
+            : OPEN_POS_Y;
+          const openZ = isMobile
+            ? _state.camera.position.z - depth * Math.cos(tilt) + rise * Math.sin(tilt)
+            : OPEN_POS_Z;
+          if (isMobile) scale = lerp(1, fit, moveT);
           x = lerp(shelfX, openX, moveT);
           y = lerp(shelfY, openY + book.height / 2, moveT);
           z = lerp(shelfZ, openZ, moveT);
           rotY = lerp(shelfRotY, 0, moveT); // -> cover-forward
-          rotX = lerp(0, OPEN_TILT_X, moveT); // tip back
-          openAngle = OPEN_ANGLE * easeInOutCubic(openT);
+          rotX = lerp(0, isMobile ? tilt : OPEN_TILT_X, moveT); // tip back
+          openAngle = (isMobile ? Math.PI * 0.94 : OPEN_ANGLE) * easeInOutCubic(openT);
         } else {
           // Other books: step back into -Z, fade alpha, settle dip
           const dist = Math.abs(i - selectedIdx);
@@ -406,6 +417,7 @@ function BookManager({
       const diffH = targetH - curH;
       const newH = Math.abs(diffH) < 0.001 ? targetH : curH + diffH * hoverAlpha;
       hoverProgressRef.current[i] = newH;
+      if (newH > 0.001 && newH < 0.999) hoverAnimating = true;
       const hoverLift = newH * 0.18 * (1 - cov * 0.5);
       const hoverForward = newH * 0.12 * (1 - cov);
       y += hoverLift;
@@ -427,9 +439,12 @@ function BookManager({
       }
       g.visible = normalizedOpacity > 0.02; // Skip raycasting once transparent
       g.position.set(x, y, z);
-      g.rotation.set(rotX, rotY, 0);
+      if (g.scale.x !== scale) g.scale.setScalar(scale);
+      if (g.rotation.x !== rotX || g.rotation.y !== rotY || g.rotation.z !== 0) {
+        g.rotation.set(rotX, rotY, 0);
+      }
 
-      if (pivot) {
+      if (pivot && pivot.rotation.y !== -openAngle) {
         pivot.rotation.y = -openAngle; // -144° front cover swing forward & left
       }
     }
@@ -447,14 +462,6 @@ function BookManager({
     }
 
     const sliderMoving = Math.abs(targetRef.current - positionRef.current) > 0.0005;
-    let hoverAnimating = false;
-    for (let i = start; i < end; i++) {
-      const value = hoverProgressRef.current[i];
-      if (value > 0.001 && value < 0.999) {
-        hoverAnimating = true;
-        break;
-      }
-    }
     const interactionAnimating =
       mode === 'entering' ||
       mode === 'opening' ||

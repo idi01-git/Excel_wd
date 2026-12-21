@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { motion, useScroll, useSpring, useTransform } from 'motion/react';
@@ -40,9 +40,13 @@ export default function LibraryShelf({
     initialBooks && initialBooks.length > 0 ? initialBooks.slice(0, 5) : BOOKS.slice(0, 5)
   );
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const [mobileFocusedIndex, setMobileFocusedIndex] = useState<number | null>(null);
+  // Mobile focus only affects the shadow. Keep changes out of the canvas render tree.
+  const shadows = useRef<(HTMLDivElement | null)[]>([]);
+  const updateMobileFocus = useCallback((index: number | null) => {
+    shadows.current.forEach((shadow, i) => shadow?.toggleAttribute('data-focused', i === index));
+  }, []);
   const [isOutroHovered, setIsOutroHovered] = useState(false);
-  // Single shared WebGL context mounted once the shelf approaches view or browser is idle.
+  // Single shared WebGL context mounted once the shelf approaches view.
   const [canvasMounted, setCanvasMounted] = useState(false);
   const [webglReady, setWebglReady] = useState(false);
   // WebGL render loop is parked whenever the shelf is off-screen.
@@ -82,7 +86,7 @@ export default function LibraryShelf({
       if (ready) return;
       ready = true;
       preloadCovers();
-      setCanvasMounted(true);
+      startTransition(() => setCanvasMounted(true));
     };
 
     const tryActivate = () => {
@@ -90,29 +94,13 @@ export default function LibraryShelf({
       activateNow();
     };
 
-    // Never parse Three.js, compile WebGL shaders, or decode shelf covers
-    // while the preloader or Hero Cardwall entrance is animating — UNLESS the
-    // user actively scrolls down to this section early.
+    const mobileViewport = window.innerWidth < 768;
     const cancelSettled = onCardwallSettled(() => {
       cardwallDone = true;
       tryActivate();
     }, 5500);
 
-    const mobileViewport = window.innerWidth < 768;
-
-    // If user starts scrolling down past the hero (scrollY > 40) on desktop,
-    // mount immediately; on mobile keep WebGL dormant until near the shelf so
-    // scrolling Manifesto/Events stays 120Hz while static snapshots hold the view.
-    const onScrollEarly = () => {
-      if (window.scrollY > 40) {
-        activateNow();
-        window.removeEventListener('scroll', onScrollEarly);
-      }
-    };
-    if (!mobileViewport) {
-      window.addEventListener('scroll', onScrollEarly, { passive: true });
-    }
-
+    // A fast scroll can reach the shelf before the hero finishes.
     const urgentObserver = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
@@ -124,39 +112,12 @@ export default function LibraryShelf({
     );
     urgentObserver.observe(section);
 
-    let mountObserver: IntersectionObserver | undefined;
-    let idleId: number | undefined;
-    let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
-
-    if (!mobileViewport) {
-      mountObserver = new IntersectionObserver(
-        (entries) => {
-          if (entries.some((entry) => entry.isIntersecting)) {
-            inRange = true;
-            tryActivate();
-            mountObserver?.disconnect();
-          }
-        },
-        { rootMargin: '200% 0px 200% 0px' }
-      );
-      mountObserver.observe(section);
-
-      // Warm during idle time once Cardwall has settled
-      if (typeof window.requestIdleCallback === 'function') {
-        idleId = window.requestIdleCallback(
-          () => {
-            inRange = true;
-            tryActivate();
-          },
-          { timeout: 2000 }
-        );
-      } else {
-        fallbackTimer = globalThis.setTimeout(() => {
-          inRange = true;
-          tryActivate();
-        }, 1200);
-      }
-    }
+    const mountObserver = new IntersectionObserver(([entry]) => {
+      inRange = entry.isIntersecting;
+      tryActivate();
+      if (ready) mountObserver.disconnect();
+    }, { rootMargin: mobileViewport ? '85% 0px' : '160% 0px' });
+    mountObserver.observe(section);
 
     let nearby = false;
     const updateActivity = () => setShelfActive(canRenderShelf(nearby, document.hidden));
@@ -172,19 +133,10 @@ export default function LibraryShelf({
 
     return () => {
       cancelSettled();
-      if (!mobileViewport) {
-        window.removeEventListener('scroll', onScrollEarly);
-      }
       urgentObserver.disconnect();
-      mountObserver?.disconnect();
+      mountObserver.disconnect();
       activeObserver.disconnect();
       document.removeEventListener('visibilitychange', updateActivity);
-      if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') {
-        window.cancelIdleCallback(idleId);
-      }
-      if (fallbackTimer !== undefined) {
-        globalThis.clearTimeout(fallbackTimer);
-      }
     };
   }, [featuredBooks]);
   // Fetch dynamic library volume count and picks count only if not provided by server
@@ -314,7 +266,7 @@ export default function LibraryShelf({
               paused={!shelfActive}
               decodedSnapshots={decodedSnapshots}
               renderQuality={quality ?? 'desktop'}
-              onMobileFocusChange={setMobileFocusedIndex}
+              onMobileFocusChange={updateMobileFocus}
               onWebGLReady={() => setWebglReady(true)}
             />
           </div>
@@ -438,10 +390,9 @@ export default function LibraryShelf({
                   )}
                   <div
                     aria-hidden
-                    className={`absolute -bottom-5 left-1/2 h-8 w-[72%] -translate-x-1/2 rounded-[100%] bg-black/45 blur-xl transition-all duration-700 ease-out ${hoveredIndex === i || mobileFocusedIndex === i
-                      ? 'scale-110 opacity-70 blur-2xl'
-                      : 'scale-95 opacity-35'
-                      }`}
+                    ref={node => { shadows.current[i] = node; }}
+                    data-hovered={hoveredIndex === i || undefined}
+                    className="absolute -bottom-5 left-1/2 h-8 w-[72%] -translate-x-1/2 rounded-[100%] bg-black/45 blur-xl scale-95 opacity-35 transition-[scale,opacity,filter] duration-700 ease-out data-focused:scale-110 data-focused:opacity-70 data-focused:blur-2xl data-hovered:scale-110 data-hovered:opacity-70 data-hovered:blur-2xl"
                   />
                 </Link>
               </div>

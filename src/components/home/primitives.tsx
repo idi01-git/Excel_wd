@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import {
   motion,
   useInView,
@@ -29,9 +29,7 @@ export function Eyebrow({
 
 /**
  * Word-by-word masked reveal.
- * Uses a latched `useInView` on the container (once) and state-driven
- * `animate` on the children — the reveal always runs to completion even if
- * the element leaves the viewport mid-delay (fast scrolling / flings).
+ * Trigger once and keep each word mounted throughout the reveal.
  */
 export function RevealWords({
   text,
@@ -49,10 +47,7 @@ export function RevealWords({
   const ref = useRef<HTMLSpanElement>(null);
   const inView = useInView(ref, { once: true });
   const reduce = useReducedMotion();
-  const show = reduce || inView;
-  const [revealComplete, setRevealComplete] = useState(false);
-  const useCssReveal = inView && !reduce && typeof window !== 'undefined' && window.innerWidth < 768;
-
+  const revealClass = reduce ? '' : inView ? 'reveal-word-enter' : 'reveal-word-hidden';
   const words = text.split(' ');
   return (
     <span ref={ref} className={className} style={style} aria-label={text}>
@@ -62,40 +57,13 @@ export function RevealWords({
           aria-hidden
           className="inline-block overflow-hidden pb-[0.12em] mb-[-0.12em] align-bottom"
         >
-          {useCssReveal ? (
-            <span
-              className="inline-block reveal-word-enter"
-              style={{ animationDelay: `${delay + i * stagger}s` }}
-            >
-              {word}
-              {i < words.length - 1 ? '\u00A0' : ''}
-            </span>
-          ) : (
-            <motion.span
-              className={`inline-block ${show && !reduce && !revealComplete ? 'will-change-transform' : ''}`}
-              initial={{ y: '115%' }}
-              animate={
-                reduce
-                  ? { y: '0%' }
-                  : show
-                    ? { y: '0%' }
-                    : { y: '115%' }
-              }
-              transition={{
-                duration: 0.9,
-                ease: EASE,
-                delay: show ? delay + i * stagger : 0,
-              }}
-              onAnimationComplete={() => {
-                if (show && i === words.length - 1) {
-                  setRevealComplete(true);
-                }
-              }}
-            >
-              {word}
-              {i < words.length - 1 ? '\u00A0' : ''}
-            </motion.span>
-          )}
+          <span
+            className={`inline-block ${revealClass}`}
+            style={{ animationDelay: `${delay + i * stagger}s` }}
+          >
+            {word}
+            {i < words.length - 1 ? '\u00A0' : ''}
+          </span>
         </span>
       ))}
     </span>
