@@ -1,11 +1,12 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import BackHomeLink from '@/components/BackHomeLink';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { readEvents } from '@/lib/events-list';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowUpRight, ArrowLeft, CalendarPlus, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowUpRight, CalendarPlus, ChevronLeft, ChevronRight } from 'lucide-react';
 import { getResponsiveImageProps } from '@/lib/image-optimization';
 
 type InitialList = Awaited<ReturnType<typeof readEvents>>;
@@ -84,12 +85,7 @@ export default function EventsHubPage({ initial }: { initial?: InitialList }) {
             transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
             className="max-w-3xl flex flex-col items-start w-full lg:pb-0"
           >
-            <Link 
-              href="/" 
-              className="text-[11px] font-bold uppercase tracking-widest text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors duration-300 flex items-center gap-2 mb-3 md:mb-6 w-fit group/back"
-            >
-              <ArrowLeft className="w-4 h-4 transform-gpu transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/back:-translate-x-1" /> <span>Return to Base</span>
-            </Link>
+            <BackHomeLink />
             <h1 className="font-serif text-5xl md:text-6xl lg:text-7xl font-normal tracking-tight text-slate-900 dark:text-slate-100 leading-none mb-3 md:mb-6">
               Exhibitions & Encounters
             </h1>

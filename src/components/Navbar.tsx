@@ -4,7 +4,7 @@ import { useSession, signOut } from 'next-auth/react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence, LayoutGroup, Variants } from 'motion/react';
+import { motion, AnimatePresence, LayoutGroup, useDragControls, useReducedMotion } from 'motion/react';
 import {
   ArrowUpRight,
   BookOpenIcon,
@@ -23,8 +23,6 @@ import {
   BellIcon,
   LayoutDashboard as LayoutDashboardIcon,
   LogOutIcon,
-  ChevronRight,
-  ArrowLeft,
   CalendarCheck,
   type LucideIcon,
 } from 'lucide-react';
@@ -233,12 +231,14 @@ function AnimatedHamburger({ isOpen, toggle }: { isOpen: boolean; toggle: () => 
     <motion.button
       whileTap={{ scale: 0.92 }}
       onClick={toggle}
-      className={`relative z-50 flex h-10 w-10 items-center justify-center rounded-full border transition-all duration-300 focus:outline-none cursor-pointer ${
+      className={`relative z-50 flex h-10 w-10 items-center justify-center rounded-full border transition-colors duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 cursor-pointer ${
         isOpen
           ? 'border-foreground/20 bg-foreground text-background shadow-md'
           : 'border-border/60 bg-background/95 md:bg-background/80 md:backdrop-blur-md hover:bg-foreground/6 text-foreground'
       }`}
       aria-label={isOpen ? 'Close menu' : 'Open menu'}
+      aria-expanded={isOpen}
+      aria-controls={isOpen ? 'mobile-navigation' : undefined}
     >
       <div className="relative h-4 w-4.5 flex flex-col justify-between items-center py-0.5 pointer-events-none">
         <motion.span
@@ -272,7 +272,7 @@ function NavJoinButton() {
     >
       <Link
         href="/register"
-        className="group relative inline-flex items-center gap-2 px-3 lg:px-5.5 py-2.5 rounded-full whitespace-nowrap bg-foreground text-background text-[13.5px] font-sans font-semibold tracking-tight overflow-hidden select-none cursor-pointer shadow-sm hover:shadow-md transition-shadow duration-300"
+        className="group relative inline-flex items-center justify-center gap-1 md:gap-2 h-10 md:h-auto min-w-[5.25rem] max-[340px]:min-w-[4.75rem] px-5 md:min-w-0 md:px-[0.95rem] lg:px-[1.85rem] py-2.5 rounded-full whitespace-nowrap bg-foreground text-background text-[15px] md:text-[13.5px] font-sans font-semibold tracking-normal md:tracking-tight overflow-hidden select-none cursor-pointer md:shadow-sm hover:shadow-md transition-shadow duration-300 focus-visible:outline-2 focus-visible:outline-offset-2"
         aria-label="Join Society (register for Excelsior)"
       >
         {/* Subtle Ambient Light Sweep Shimmer on Hover */}
@@ -283,12 +283,7 @@ function NavJoinButton() {
           Join<span className="hidden lg:inline"> Society</span>
         </span>
 
-        {/* Dynamic Animated Arrow (Matching Homepage Arrow Animation) */}
-        <ArrowUpRight
-          size={14}
-          strokeWidth={2.2}
-          className="relative z-10 hidden lg:block transform-gpu transition-transform duration-300 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:scale-110"
-        />
+
       </Link>
     </motion.div>
   );
@@ -330,18 +325,30 @@ export default function Navbar() {
     };
   }, []);
 
-  // Body scroll lock on mobile menu open
+  const menuDrag = useDragControls();
+  const reduceMotion = useReducedMotion();
   useEffect(() => {
-    if (mobileOpen) {
-      document.body.style.overflow = 'hidden';
-      document.body.style.touchAction = 'none';
-    } else {
-      document.body.style.overflow = '';
-      document.body.style.touchAction = '';
-    }
+    if (!mobileOpen) return;
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const previousOverflow = document.body.style.overflow;
+    const background = Array.from(document.querySelectorAll<HTMLElement>('main:not([inert]), footer:not([inert])'));
+    const closeOnResize = () => {
+      if (desktop.matches) setMobileOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setMobileOpen(false);
+      document.querySelector<HTMLButtonElement>('[aria-controls="mobile-navigation"]')?.focus();
+    };
+    document.body.style.overflow = 'hidden';
+    background.forEach(node => { node.inert = true; });
+    desktop.addEventListener('change', closeOnResize);
+    document.addEventListener('keydown', escape);
     return () => {
-      document.body.style.overflow = '';
-      document.body.style.touchAction = '';
+      document.body.style.overflow = previousOverflow;
+      background.forEach(node => { node.inert = false; });
+      desktop.removeEventListener('change', closeOnResize);
+      document.removeEventListener('keydown', escape);
     };
   }, [mobileOpen]);
 
@@ -390,7 +397,7 @@ export default function Navbar() {
     { label: 'Achievements', href: '/community/achievements', icon: TrophyIcon },
   ];
 
-  // State for drill-down mobile submenu view
+  // Keep one mobile section open at a time.
   const [mobileSubmenu, setMobileSubmenu] = useState<'publications' | 'community' | null>(null);
 
   // Close submenu on route or toggle change
@@ -401,31 +408,23 @@ export default function Navbar() {
   // Primary Editorial Links for Full-Screen Mobile Curtain
   const mobilePrimaryLinks = [
     {
-      num: '01',
       title: 'Publications',
-      subtitle: 'Articles, Stories, Poems & Reviews',
       hasSubmenu: true as const,
       submenuKey: 'publications' as const,
       items: publicationsItems,
     },
     {
-      num: '02',
       title: "Editor's Shelf",
       href: '/editors-shelf',
-      subtitle: 'Hand-picked Literary Gems',
       hasSubmenu: false as const,
     },
     {
-      num: '03',
       title: 'Events & Slams',
       href: '/events',
-      subtitle: 'Competitions & Gatherings',
       hasSubmenu: false as const,
     },
     {
-      num: '04',
       title: 'Community',
-      subtitle: 'Activities, Members, Alumni, Library & Gallery',
       hasSubmenu: true as const,
       submenuKey: 'community' as const,
       items: communityItems,
@@ -433,55 +432,15 @@ export default function Navbar() {
     ...(isStaffUser
       ? [
           {
-            num: '05',
             title: 'Admin Console',
             href: '/admin',
-            subtitle: 'Management & Moderation',
             hasSubmenu: false as const,
           },
         ]
       : []),
   ];
 
-  // Framer Motion Animation Variants for Full-Screen Menu
-  const curtainVariants: Variants = {
-    closed: {
-      y: '-100%',
-      transition: {
-        duration: 0.55,
-        ease: EASE_LUXURY,
-        when: 'afterChildren',
-      },
-    },
-    open: {
-      y: '0%',
-      transition: {
-        duration: 0.6,
-        ease: EASE_LUXURY,
-        staggerChildren: 0.05,
-        delayChildren: 0.12,
-      },
-    },
-  };
-
-  const textMaskVariants: Variants = {
-    closed: { y: '100%', opacity: 0 },
-    open: {
-      y: '0%',
-      opacity: 1,
-      transition: { duration: 0.5, ease: EASE_LUXURY },
-    },
-  };
-
-  const itemFadeVariants: Variants = {
-    closed: { opacity: 0, y: 15 },
-    open: {
-      opacity: 1,
-      y: 0,
-      transition: { duration: 0.45, ease: EASE_LUXURY },
-    },
-  };
-
+  const rowClass = "flex w-full items-center gap-2 min-h-14 py-3 text-left transition-colors active:text-foreground/60";
   return (
     <>
       {/* ── High Z-Index Isolated Header (Stays cleanly above 3D Cardwall and canvas elements.
@@ -498,7 +457,7 @@ export default function Navbar() {
         className={`w-full transition-[background-color,border-color,box-shadow] duration-300 ${
           modalChromeHidden ? 'pointer-events-none' : 'z-600'
         } ${isHome ? 'fixed top-0 left-0 right-0' : 'sticky top-0'} ${
-          isHome
+          mobileOpen ? 'bg-background border-b border-border' : isHome
             ? scrolled
               ? 'bg-white/95 dark:bg-[#0a0a0a]/95 md:bg-white/90 md:dark:bg-[#0a0a0a]/90 md:backdrop-blur-2xl border-b border-neutral-200/80 dark:border-neutral-800/80 shadow-xs'
               : 'bg-transparent border-b border-transparent'
@@ -511,6 +470,7 @@ export default function Navbar() {
             <Link
               href="/"
               className="group relative inline-flex items-baseline select-none py-1 active:scale-[0.97] transition-transform duration-200 ease-out cursor-pointer outline-none"
+              onClick={() => setMobileOpen(false)}
               aria-label="Excelsior Home"
             >
               <Wordmark />
@@ -741,8 +701,7 @@ export default function Navbar() {
 
             {/* ── Mobile Action Bar ── */}
             <div className="md:hidden flex items-center justify-end gap-1.5 min-[390px]:gap-2.5">
-              {!currentUser && <Link href="/login" className="inline-flex min-h-11 items-center rounded-full px-1 text-sm font-semibold tracking-tight focus-visible:outline-2">Sign in</Link>}
-              {!currentUser && <Link href="/register" aria-label="Join Society" className="hidden min-[390px]:inline-flex min-h-10 items-center rounded-full bg-foreground text-background px-3 text-sm font-semibold">Join</Link>}
+              {!currentUser && !mobileOpen && <NavJoinButton />}
               <ThemeToggle />
               {currentUser && <NotificationBell />}
               <AnimatedHamburger isOpen={mobileOpen} toggle={() => setMobileOpen((v) => !v)} />
@@ -751,188 +710,114 @@ export default function Navbar() {
         </div>
       </motion.header>
 
-      {/* ── Full-Screen Kinetic Curtain Mobile Navigation with Drill-Down Submenus ── */}
       <AnimatePresence>
         {mobileOpen && (
           <motion.div
-            initial="closed"
-            animate="open"
-            exit="closed"
-            variants={curtainVariants}
-            className="fixed inset-0 z-550 flex flex-col justify-between bg-background/98 dark:bg-[#080808]/98 backdrop-blur-3xl pt-20 pb-8 px-6 md:hidden overflow-y-auto"
+            className="fixed inset-0 z-550 flex items-end justify-center bg-black/40 px-3 pt-[5.75rem] pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            transition={{ duration: reduceMotion ? 0 : 0.2 }}
+            onClick={event => {
+              if (event.target === event.currentTarget) setMobileOpen(false);
+            }}
           >
-            {/* ── Submenu Back Navigation (when drill-down is open) ── */}
-            {mobileSubmenu && (
-              <motion.div
-                variants={itemFadeVariants}
-                className="flex items-center border-b border-border/50 pb-3.5"
-              >
-                <button
-                  onClick={() => setMobileSubmenu(null)}
-                  className="flex items-center gap-2 text-foreground text-xs font-semibold uppercase tracking-wider hover:opacity-80 transition-opacity cursor-pointer"
-                >
-                  <ArrowLeft size={14} />
-                  <span>Back to Main Menu</span>
-                </button>
-              </motion.div>
-            )}
-
-            {/* ── Main View vs Submenu Drill-Down View ── */}
-            <div className="py-6 min-h-70 flex flex-col justify-center">
-              <AnimatePresence mode="wait">
-                {mobileSubmenu ? (
-                  /* ── Submenu Drill-Down Options ── */
-                  <motion.div
-                    key={mobileSubmenu}
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20 }}
-                    transition={{ duration: 0.24, ease: EASE_LUXURY }}
-                    className="space-y-3"
-                  >
-                    <div className="mb-4">
-                      <span className="font-mono text-xs uppercase tracking-widest text-muted-foreground/60">
-                        Section
-                      </span>
-                      <h2
-                        className="text-3xl font-medium text-foreground tracking-tight"
-                        style={{ fontFamily: 'var(--font-playfair), "Playfair Display", Georgia, serif' }}
-                      >
-                        {mobileSubmenu === 'publications' ? 'Publications' : 'Community'}
-                      </h2>
-                    </div>
-
-                    <div className="space-y-2">
-                      {(mobileSubmenu === 'publications' ? publicationsItems : communityItems).map((subItem) => {
-                        const Icon = subItem.icon;
-                        const active = isActive(subItem.href);
-                        return (
-                          <Link
-                            key={subItem.href}
-                            href={subItem.href}
-                            onClick={() => {
-                              setMobileOpen(false);
-                              setMobileSubmenu(null);
-                            }}
-                            className={`group flex items-center justify-between p-3.5 rounded-2xl border transition-all ${
-                              active
-                                ? 'bg-foreground/8 border-foreground/30 text-foreground font-semibold'
-                                : 'bg-foreground/2 border-border/50 text-muted-foreground hover:text-foreground hover:bg-foreground/5'
-                            }`}
-                          >
-                            <div className="flex items-center gap-3.5">
-                              <div className="p-2 rounded-xl bg-foreground/5 text-foreground">
-                                <Icon size={18} strokeWidth={1.75} />
-                              </div>
-                              <span className="text-base font-medium tracking-tight">
-                                {subItem.label}
-                              </span>
-                            </div>
-                            <ArrowUpRight
-                              size={16}
-                              className="text-muted-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
-                            />
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  </motion.div>
-                ) : (
-                  /* ── Clean Main Menu Options ── */
-                  <motion.div
-                    key="main-menu"
-                    initial={{ opacity: 0, x: -20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: 20 }}
-                    transition={{ duration: 0.24, ease: EASE_LUXURY }}
-                    className="space-y-4"
-                  >
-                    {mobilePrimaryLinks.map((item) => {
-                      const active = item.href ? isActive(item.href) : false;
-
-                      if (item.hasSubmenu) {
-                        return (
-                          <button
-                            key={item.title}
-                            onClick={() => {
-                              if ('submenuKey' in item && item.submenuKey) {
-                                setMobileSubmenu(item.submenuKey);
-                              }
-                            }}
-                            className="group w-full flex flex-col py-3 border-b border-border/30 text-left transition-all cursor-pointer"
-                          >
-                            <div className="flex items-baseline justify-between w-full">
-                              <div className="flex items-baseline gap-3.5">
-                                <span className="font-mono text-xs text-muted-foreground/50 font-light">
-                                  {item.num}
-                                </span>
-                                <span
-                                  className="text-2xl sm:text-3xl font-light tracking-tight text-foreground transition-all duration-300 group-hover:translate-x-1.5"
-                                  style={{ fontFamily: 'var(--font-playfair), "Playfair Display", Georgia, serif' }}
-                                >
-                                  {item.title}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-1.5 text-muted-foreground group-hover:text-foreground">
-                                <span className="text-[11px] font-mono uppercase tracking-widest opacity-60">Explore</span>
-                                <ChevronRight size={16} />
-                              </div>
-                            </div>
-                            <span className="pl-8 text-xs text-muted-foreground/60 tracking-wide font-sans mt-1">
-                              {item.subtitle}
-                            </span>
-                          </button>
-                        );
-                      }
-
-                      return (
-                        <Link
-                          key={item.title}
-                          href={item.href!}
-                          onPointerDown={item.href === '/editors-shelf' ? prewarmShelfAssets : undefined}
-                          onFocus={item.href === '/editors-shelf' ? prewarmShelfAssets : undefined}
-                          onClick={() => setMobileOpen(false)}
-                          className="group flex flex-col py-3 border-b border-border/30 transition-all"
-                        >
-                          <div className="flex items-baseline justify-between">
-                            <div className="flex items-baseline gap-3.5">
-                              <span className="font-mono text-xs text-muted-foreground/50 font-light">
-                                {item.num}
-                              </span>
-                              <span
-                                className={`text-2xl sm:text-3xl font-light tracking-tight transition-all duration-300 group-hover:translate-x-1.5 ${
-                                  active ? 'text-foreground font-normal' : 'text-foreground hover:text-foreground'
-                                }`}
-                                style={{ fontFamily: 'var(--font-playfair), "Playfair Display", Georgia, serif' }}
+            <motion.nav
+              id="mobile-navigation"
+              aria-label="Mobile navigation"
+              data-lenis-prevent
+              initial={{ y: reduceMotion ? 0 : 36 }}
+              animate={{ y: 0 }}
+              exit={{ y: reduceMotion ? 0 : '100%' }}
+              transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 320, damping: 33 }}
+              drag="y"
+              dragControls={menuDrag}
+              dragListener={false}
+              dragConstraints={{ top: 0, bottom: 0 }}
+              dragElastic={{ top: 0, bottom: 0.9 }}
+              dragMomentum={false}
+              onDragEnd={(_, info) => {
+                if (info.offset.y > 80 || (info.offset.y > 20 && info.velocity.y > 450)) setMobileOpen(false);
+              }}
+              className="flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-[2rem] bg-background text-foreground [corner-shape:squircle]"
+            >
+              <div aria-hidden="true" onPointerDown={event => menuDrag.start(event)}
+                className="grid h-10 shrink-0 touch-none cursor-grab place-items-center">
+                <span className="h-1 w-10 rounded-full bg-foreground/20" />
+              </div>
+              <div className="overflow-y-auto overscroll-contain px-[clamp(1rem,5vw,2rem)] pb-6">
+                <div className="pb-5">
+                    {mobilePrimaryLinks.map((item, index) => {
+                      const expanded = item.hasSubmenu && mobileSubmenu === item.submenuKey;
+                      const active = mobileSubmenu ? expanded : item.hasSubmenu
+                        ? item.items.some(link => isActive(link.href.split('?')[0]))
+                        : isActive(item.href);
+                      const label = (
+                        <span className={`flex flex-1 flex-wrap gap-x-[0.21em] font-display text-[clamp(1.75rem,10.25vw,3.75rem)] leading-[1.2] tracking-[-0.045em] ${active ? 'italic' : ''}`}>
+                          {item.title.split(' ').map((word, i) => (
+                            <span key={word} className="-mx-[0.08em] overflow-hidden px-[0.08em]">
+                              <motion.span
+                                className="block"
+                                initial={reduceMotion ? false : { y: '110%' }}
+                                animate={{ y: 0 }}
+                                transition={{ duration: 0.5, delay: 0.05 + index * 0.06 + i * 0.035, ease: EASE_LUXURY }}
                               >
-                                {item.title}
-                              </span>
-                            </div>
-                            <ArrowUpRight
-                              size={18}
-                              className="text-muted-foreground/40 transition-all duration-300 group-hover:text-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                            />
-                          </div>
-                          <span className="pl-8 text-xs text-muted-foreground/60 tracking-wide font-sans mt-1">
-                            {item.subtitle}
-                          </span>
-                        </Link>
+                                {word}
+                              </motion.span>
+                            </span>
+                          ))}
+                        </span>
+                      );
+                      return (
+                        <motion.div key={item.title}
+                          initial={false}
+                          animate={{ y: 0, opacity: mobileSubmenu && !expanded ? 0.55 : 1 }}
+                          transition={{ duration: reduceMotion ? 0 : 0.3, delay: reduceMotion ? 0 : index * 0.035 }}>
+                          {item.hasSubmenu ? (
+                            <>
+                              <button type="button" className={rowClass + " group"}
+                                aria-expanded={expanded}
+                                aria-controls={expanded ? item.submenuKey + '-links' : undefined}
+                                onClick={() => setMobileSubmenu(expanded ? null : item.submenuKey)}>
+                                {label}
+                                <ChevronDownIcon size={21} strokeWidth={1.6} aria-hidden="true"
+                                  className={expanded ? 'rotate-180 motion-safe:transition-transform' : 'motion-safe:transition-transform'} />
+                              </button>
+                              <AnimatePresence initial={false}>
+                                {expanded && (
+                                  <motion.div id={item.submenuKey + '-links'}
+                                    initial={{ height: 0, opacity: 0 }}
+                                    animate={{ height: 'auto', opacity: 1 }}
+                                    exit={{ height: 0, opacity: 0 }}
+                                    transition={{ duration: reduceMotion ? 0 : 0.26, ease: EASE_LUXURY }}
+                                    className="overflow-hidden">
+                                    <div className="grid grid-cols-2 gap-x-3 pb-4">
+                                      {item.items.map(({ href, label }) => (
+                                        <Link key={href} href={href} onClick={() => setMobileOpen(false)}
+                                          className="flex min-h-11 items-center border-b border-foreground/10 text-sm font-medium text-foreground/80 active:text-foreground">
+                                          {label}
+                                        </Link>
+                                      ))}
+                                    </div>
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
+                            </>
+                          ) : (
+                            <Link href={item.href} className={rowClass}
+                              aria-current={isActive(item.href) ? 'page' : undefined}
+                              onPointerDown={item.href === '/editors-shelf' ? prewarmShelfAssets : undefined}
+                              onFocus={item.href === '/editors-shelf' ? prewarmShelfAssets : undefined}
+                              onClick={() => setMobileOpen(false)}>
+                              {label}
+                            </Link>
+                          )}
+                        </motion.div>
                       );
                     })}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* ── User Profile & Mobile Footer Dock ── */}
-            <motion.div
-              variants={itemFadeVariants}
-              className="pt-5 mt-auto border-t border-border/50 space-y-3.5"
-            >
+                </div>
               {currentUser ? (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-foreground/3 border border-border/60">
-                    <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
                       {currentUser.image ? (
                         <img
                           src={getOptimizedAvatarUrl(currentUser.image, 80)}
@@ -944,38 +829,28 @@ export default function Navbar() {
                           {(currentUser.name ?? currentUser.username ?? 'U')[0].toUpperCase()}
                         </div>
                       )}
-                      <div>
-                        <p className="text-[14px] font-semibold text-foreground leading-tight">
+                      <div className="min-w-0">
+                        <p className="truncate text-[14px] font-semibold text-foreground leading-tight">
                           {currentUser.name}
                         </p>
-                        <p className="text-[11px] font-mono text-muted-foreground tracking-wide mt-0.5">
+                        <p className="truncate text-[11px] font-mono text-muted-foreground tracking-wide mt-0.5">
                           @{currentUser.username}
                         </p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      {isStaffUser && (
-                        <Link
-                          href="/admin"
-                          onClick={() => setMobileOpen(false)}
-                          className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 dark:bg-amber-400/10 text-amber-900 dark:text-amber-200 border border-amber-500/25 text-xs font-semibold hover:bg-amber-500/20 active:scale-95 transition-all shadow-xs"
-                        >
-                          <LayoutDashboardIcon size={13} />
-                          <span>Admin</span>
-                        </Link>
-                      )}
                       <Link
                         href="/workspace"
                         onClick={() => setMobileOpen(false)}
-                        className="px-3.5 py-2 rounded-xl bg-foreground text-background text-xs font-semibold hover:opacity-90 active:scale-95 transition-all shadow-sm"
+                        className="inline-flex min-h-11 items-center px-3.5 py-2 rounded-full bg-foreground text-background text-xs font-semibold hover:opacity-90 active:scale-95 transition-all shadow-sm"
                       >
                         Workspace
                       </Link>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-3 gap-2 [&>*]:min-h-11 max-[360px]:[&_svg]:hidden">
                     <Link
                       href={currentUser?.username ? `/profile/${encodeURIComponent(currentUser.username)}` : "/profile"}
                       onClick={() => setMobileOpen(false)}
@@ -1002,30 +877,19 @@ export default function Navbar() {
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-col gap-2.5">
-                  <Link
-                    href="/register"
-                    onClick={() => setMobileOpen(false)}
-                    className="group relative flex items-center justify-center gap-2 w-full py-4 rounded-full bg-foreground text-background text-xs font-semibold uppercase tracking-wider overflow-hidden active:scale-98 transition-all shadow-md"
-                  >
-                    {/* Ambient Light Sweep Shimmer on Hover */}
-                    <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 ease-in-out bg-linear-to-r from-transparent via-white/25 dark:via-white/10 to-transparent pointer-events-none" />
-                    <span className="relative z-10">Join Excelsior Society</span>
-                    <ArrowUpRight
-                      size={15}
-                      className="relative z-10 transform-gpu transition-transform duration-300 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:scale-110"
-                    />
+                <div className="flex gap-3 text-sm font-medium">
+                  <Link href="/login" onClick={() => setMobileOpen(false)}
+                    className="flex min-h-12 flex-1 items-center justify-center rounded-full border border-foreground/20">
+                    Sign in
                   </Link>
-                  <Link
-                    href="/login"
-                    onClick={() => setMobileOpen(false)}
-                    className="flex items-center justify-center py-2.5 text-xs uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors font-medium"
-                  >
-                    Already a member? Sign in
+                  <Link href="/register" onClick={() => setMobileOpen(false)}
+                    className="flex min-h-12 flex-[1.5] items-center justify-center gap-2 rounded-full bg-foreground text-background">
+                    Join Excelsior
                   </Link>
                 </div>
               )}
-            </motion.div>
+              </div>
+            </motion.nav>
           </motion.div>
         )}
       </AnimatePresence>

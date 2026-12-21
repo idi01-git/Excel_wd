@@ -1,5 +1,6 @@
 "use client";
 
+import { cn } from "@/lib/utils";
 import { useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { ArrowDownUp } from "lucide-react";
@@ -16,7 +17,9 @@ interface SortDropdownProps {
   isOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   onOpen?: () => void;
+  triggerClassName?: string;
   compact?: boolean;
+  iconOnly?: boolean;
 }
 
 const smoothSpring = {
@@ -33,6 +36,8 @@ export default function SortDropdown({
   isOpen: controlledIsOpen, 
   onOpenChange,
   onOpen,
+  iconOnly = false,
+  triggerClassName,
   compact = false
 }: SortDropdownProps) {
   const [internalIsOpen, setInternalIsOpen] = useState(false);
@@ -69,16 +74,16 @@ export default function SortDropdown({
         transition={smoothSpring}
         whileTap={{ scale: 0.9 }}
         onClick={handleToggle}
-        className={`flex items-center justify-center gap-1.5 h-10 sm:h-9 rounded-full bg-neutral-100/80 hover:bg-neutral-200/80 dark:bg-white/[0.06] dark:hover:bg-white/[0.12] border border-neutral-200/80 dark:border-white/10 text-neutral-700 dark:text-neutral-200 text-xs font-medium tracking-wide outline-none cursor-pointer transition-colors overflow-hidden shadow-xs shrink-0 select-none ${
-          compact ? 'w-10 sm:w-auto px-0 sm:px-4' : 'px-4'
-        }`}
+        className={cn(`flex items-center justify-center gap-1.5 rounded-full bg-neutral-100/80 hover:bg-neutral-200/80 dark:bg-white/[0.06] dark:hover:bg-white/[0.12] border border-neutral-200/80 dark:border-white/10 text-neutral-700 dark:text-neutral-200 text-xs font-medium tracking-wide outline-none cursor-pointer transition-colors overflow-hidden shrink-0 select-none ${
+          iconOnly ? 'size-[42px]' : compact ? 'h-10 sm:h-9 shadow-xs w-10 sm:w-auto px-0 sm:px-4' : 'h-10 sm:h-9 shadow-xs px-4'
+        }`, triggerClassName)}
         title={`Sort by: ${currentOption?.label}`}
         aria-label={`Sort by: ${currentOption?.label}`}
       >
-        <motion.span layout className={compact ? 'hidden sm:inline whitespace-nowrap' : 'inline whitespace-nowrap'}>
+        {!iconOnly && <motion.span layout className={compact ? 'hidden sm:inline whitespace-nowrap' : 'inline whitespace-nowrap'}>
           {currentOption?.label}
-        </motion.span>
-        <ArrowDownUp size={14} className="text-neutral-500 dark:text-neutral-400 shrink-0" />
+        </motion.span>}
+        <ArrowDownUp size={iconOnly ? 16 : 14} className={iconOnly ? "text-foreground/75 shrink-0" : "text-neutral-500 dark:text-neutral-400 shrink-0"} />
       </motion.button>
 
       <AnimatePresence>

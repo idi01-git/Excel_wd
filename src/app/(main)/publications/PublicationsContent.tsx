@@ -25,6 +25,15 @@ interface PublicationPage {
 
 export default function PublicationsContent({ initial }: { initial?: PublicationPage }) {
   const searchParams = useSearchParams();
+  const [compactSearch, setCompactSearch] = useState(false);
+  useEffect(() => {
+    const mobile = window.matchMedia('(max-width: 767px)');
+    const sync = () => setCompactSearch(mobile.matches);
+    sync();
+    mobile.addEventListener('change', sync);
+    return () => mobile.removeEventListener('change', sync);
+  }, []);
+
   const contentTopRef = useRef<HTMLDivElement>(null);
 
   const [publications, setPublications] = useState<PublicationItem[]>(initial?.publications ?? []);
@@ -58,6 +67,25 @@ export default function PublicationsContent({ initial }: { initial?: Publication
   };
 
   const category = syncCategoryFromUrl(searchParams.get('category'));
+
+  const categoryRail = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const rail = categoryRail.current;
+    const active = rail?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+    if (!rail || !active) return;
+
+    // Reveal clipped tabs without moving the page or interrupting manual swipes.
+    const reveal = () => {
+      const left = active.offsetLeft - rail.scrollLeft - 4;
+      const right = left + active.offsetWidth + 8 - rail.clientWidth;
+      const delta = Math.min(0, left) || Math.max(0, right);
+      if (delta) rail.scrollBy({ left: delta });
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [category]);
 
   const initialCategory = useRef(category);
   const getCacheKey = (c: string, s: string, q: string, l: string, p: number) => `${c}_${s}_${q}_${l}_${p}`;
@@ -178,7 +206,7 @@ export default function PublicationsContent({ initial }: { initial?: Publication
         </div>
 
         <div className="relative z-10">
-          <div className="pb-10 md:pb-12">
+          <div className="pb-3 md:pb-12">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-8">
               <div>
                 <h1 className="font-display text-[clamp(2.6rem,7vw,5.8rem)] font-medium leading-[0.95] tracking-[-0.03em] text-foreground">
@@ -196,18 +224,19 @@ export default function PublicationsContent({ initial }: { initial?: Publication
               </div>
 
               <FadeUp delay={0.4} className="w-full md:w-auto shrink-0">
-                <div className="flex items-center gap-2 w-full max-w-lg md:max-w-md">
+                <div className="flex items-center gap-2 w-full md:max-w-md">
                   <form
                     onSubmit={handleSearchSubmit}
-                    className="flex flex-1 min-w-0 items-center bg-neutral-100/80 dark:bg-white/[0.06] border border-neutral-200/80 dark:border-white/10 rounded-full px-3.5 sm:px-4 py-2 sm:py-2.5 focus-within:border-foreground dark:focus-within:border-foreground/60 transition-all duration-300 shadow-xs"
+                    className="flex flex-1 min-w-0 items-center max-md:h-[42px] max-md:shadow-none bg-neutral-100/80 dark:bg-white/[0.06] border border-neutral-200/80 dark:border-white/10 rounded-full px-3.5 sm:px-4 py-2 sm:py-2.5 focus-within:border-foreground dark:focus-within:border-foreground/60 transition-all duration-300 shadow-xs"
                   >
                     <Search size={15} className="text-muted-foreground mr-2 shrink-0" />
                     <input
                       type="text"
                       value={search}
                       onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-                      placeholder="Search titles, tags, authors..."
-                      className="w-full bg-transparent text-foreground placeholder:text-muted-foreground/60 text-xs md:text-sm outline-none min-w-0"
+                      aria-label="Search titles, tags, and authors"
+                      placeholder={compactSearch ? 'Search publications\u2026' : 'Search titles, tags, authors...'}
+                      className="w-full bg-transparent text-foreground placeholder:text-muted-foreground/80 text-xs md:text-sm outline-none min-w-0"
                     />
                     {search && (
                       <button
@@ -252,9 +281,9 @@ export default function PublicationsContent({ initial }: { initial?: Publication
 
                   {/* Mobile-Only In-Line Controls (View Toggle & Sort Button) */}
                   <div className="flex md:hidden items-center gap-2 shrink-0">
-                    <ViewToggle view={view} onChange={handleViewChange} />
+                    <ViewToggle className="size-[42px] shadow-none" view={view} onChange={handleViewChange} />
                     <SortDropdown
-                      compact
+                      iconOnly
                       options={[
                         { id: 'latest', label: 'Latest' },
                         { id: 'popular', label: 'Popular (Likes)' },
@@ -275,17 +304,18 @@ export default function PublicationsContent({ initial }: { initial?: Publication
             </div>
           </div>
 
-          <div ref={contentTopRef} className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-neutral-200/80 dark:border-neutral-800 relative z-30">
+          <div ref={contentTopRef} className="flex flex-col md:flex-row md:flex-wrap md:items-center justify-between gap-4 pb-6 border-b border-neutral-200/80 dark:border-neutral-800 relative z-30">
             <FadeUp delay={0.48} y={12} className="flex items-center gap-2 w-full md:w-auto overflow-visible relative">
-              <div className="flex flex-1 md:flex-initial items-center flex-nowrap gap-0.5 sm:gap-1 p-1 bg-neutral-100 dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800 rounded-full min-w-0 overflow-x-auto [scrollbar-width:none]">
+              <div ref={categoryRail} role="group" aria-label="Publication category" className="relative flex flex-1 md:flex-initial items-center flex-nowrap overflow-x-auto overscroll-x-contain [scrollbar-width:none] motion-safe:scroll-smooth max-md:min-h-[42px] max-md:bg-neutral-100/80 max-md:dark:bg-white/[0.06] max-md:dark:border-white/10 gap-0.5 sm:gap-1 p-1 bg-neutral-100 dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800 rounded-[21px] min-w-0">
                 <LayoutGroup id="category-pills">
                   {categories.map((c) => (
                     <button
                       key={c}
                       type="button"
+                      aria-pressed={category === c}
                       onClick={() => updateCategory(c)}
                       className={cn(
-                        "relative py-1.5 px-3.5 sm:px-4 rounded-full text-xs font-semibold tracking-wide transition-colors outline-none cursor-pointer whitespace-nowrap shrink-0",
+                        "relative max-md:grow py-2 md:py-1.5 px-3 md:px-4 rounded-full text-xs font-semibold md:tracking-wide transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] cursor-pointer whitespace-nowrap shrink-0",
                         category === c
                           ? "text-white dark:text-neutral-950"
                           : "text-neutral-600 dark:text-neutral-400 hover:text-foreground"
@@ -308,6 +338,7 @@ export default function PublicationsContent({ initial }: { initial?: Publication
               <div className="md:hidden shrink-0 relative z-40">
                 <FilterDropdown
                   iconOnly
+                  className="size-[42px] sm:size-[42px] shadow-none [&>svg]:size-4 [&>svg]:text-foreground/75"
                   options={[
                     { id: 'all', label: 'All Languages' },
                     { id: 'english', label: 'English' },
@@ -326,7 +357,7 @@ export default function PublicationsContent({ initial }: { initial?: Publication
             </FadeUp>
 
             {/* Desktop-Only Controls (Tabs & Sort Dropdown) */}
-            <FadeUp delay={0.52} y={12} className="hidden md:flex items-center gap-3">
+            <FadeUp delay={0.52} y={12} className="hidden md:flex md:ml-auto items-center gap-3">
               <ViewToggle view={view} onChange={handleViewChange} />
               <SortDropdown
                 options={[
@@ -391,7 +422,7 @@ export default function PublicationsContent({ initial }: { initial?: Publication
                   Showing <span className="font-bold text-neutral-900 dark:text-neutral-100">{Math.min((page - 1) * 9 + 1, total)}–{Math.min(page * 9, total)}</span> of <span className="font-bold text-neutral-900 dark:text-neutral-100">{total}</span> publications
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex max-w-full flex-wrap justify-center items-center gap-1.5 max-[420px]:gap-1 max-[420px]:[&>button]:min-w-8 max-[420px]:[&>button]:px-1">
                   <button
                     type="button"
                     onClick={() => handlePageChange(page - 1)}
@@ -400,7 +431,7 @@ export default function PublicationsContent({ initial }: { initial?: Publication
                     className="inline-flex items-center justify-center h-9 px-3 rounded-full border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-xs font-semibold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer gap-1"
                   >
                     <ChevronLeft size={14} />
-                    <span className="hidden xs:inline">Prev</span>
+                    <span className="hidden min-[480px]:inline">Prev</span>
                   </button>
 
                   {getPageNumbers(page, totalPages).map((p, idx) =>
@@ -433,7 +464,7 @@ export default function PublicationsContent({ initial }: { initial?: Publication
                     aria-label="Next page"
                     className="inline-flex items-center justify-center h-9 px-3 rounded-full border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-xs font-semibold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer gap-1"
                   >
-                    <span className="hidden xs:inline">Next</span>
+                    <span className="hidden min-[480px]:inline">Next</span>
                     <ChevronRight size={14} />
                   </button>
                 </div>

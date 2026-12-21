@@ -537,6 +537,7 @@ function ExpandedPanel({
 // ─── Unified Publication Item (Layout Morphing) ────────────────────────────────
 
 function UnifiedPublicationItem({
+  index,
   priority,
   pub,
   engagement,
@@ -544,10 +545,17 @@ function UnifiedPublicationItem({
 }: {
   pub: PublicationItem;
   engagement: ReturnType<typeof usePreviewInteractions>;
+  index: number;
   priority: boolean;
   view: ViewMode;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const devanagariTitle = /[\u0900-\u097F]/u.test(pub.title);
+  const layoutKey = [view, expanded, index].join('-');
+  const excerpt = React.useMemo(() => extractExcerpt(pub.content), [pub.content]);
+  const cover = React.useMemo(() => pub.coverImage
+    ? getResponsiveImageProps(pub.coverImage, 800)
+    : { src: coverSrc(pub), srcSet: undefined }, [pub]);
   const cardRef = useRef<HTMLElement>(null);
   const layoutId = `pub-unified-${pub.id}`;
   const icon  = categoryIcon(pub.category);
@@ -635,6 +643,7 @@ function UnifiedPublicationItem({
       <motion.article
         ref={cardRef}
         layout
+        layoutDependency={layoutKey}
         layoutId={layoutId}
         onClick={() => setExpanded(true)}
         onPointerMove={onPointerMove}
@@ -654,16 +663,17 @@ function UnifiedPublicationItem({
         }}
         className={`group relative overflow-hidden bg-white dark:bg-neutral-900 border border-gray-200/80 dark:border-white/10 cursor-pointer isolate ${
           view === "list"
-            ? "flex flex-row items-stretch p-3.5 sm:p-5 md:p-0 md:flex-row md:gap-0 md:h-52 rounded-2xl md:rounded-3xl"
+            ? "grid grid-cols-1 [--thumb:clamp(4rem,24vw,6rem)] sm:[--thumb:9rem] md:flex items-stretch p-3.5 sm:p-5 md:p-0 md:min-h-52 rounded-2xl md:rounded-3xl"
             : "flex flex-col rounded-3xl"
         }`}
       >
         {/* Cover Thumbnail / Banner */}
         <motion.div
           layout
+          layoutDependency={layoutKey}
           className={`${
             view === "list"
-              ? "order-2 md:order-1 w-24 h-24 xs:w-28 xs:h-28 sm:w-36 sm:h-36 md:w-1/3 aspect-square md:aspect-auto md:h-full relative overflow-hidden shrink-0 rounded-xl md:rounded-none border md:border-b-0 md:border-r border-gray-100 dark:border-white/5 [transform:translateZ(0)] self-center md:self-stretch"
+              ? "col-start-1 row-start-1 justify-self-end md:order-1 size-[var(--thumb)] md:w-1/3 md:h-auto relative overflow-hidden shrink-0 rounded-xl md:rounded-none border md:border-b-0 md:border-r border-gray-100 dark:border-white/5 [transform:translateZ(0)] self-start md:self-stretch"
               : "w-full aspect-[4/3] relative overflow-hidden shrink-0 border-b border-gray-100 dark:border-white/5 [transform:translateZ(0)]"
           }`}
         >
@@ -679,12 +689,14 @@ function UnifiedPublicationItem({
           >
             <motion.img
               layout
+              layoutDependency={layoutKey}
               layoutId={`${layoutId}-img`}
-              {...(pub.coverImage ? getResponsiveImageProps(pub.coverImage, 800, {},
+              {...cover}
+              sizes={cover.srcSet ? (
                 view === 'list'
                   ? '(max-width: 639px) 112px, (max-width: 767px) 144px, (max-width: 1152px) 33vw, 365px'
                   : '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 360px'
-              ) : { src: coverSrc(pub) })}
+              ) : undefined}
               loading={priority ? 'eager' : 'lazy'}
               fetchPriority={priority ? 'high' : 'auto'}
               decoding="async"
@@ -695,72 +707,82 @@ function UnifiedPublicationItem({
           
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
           
-          {/* Category Badge on Image (Grid & Desktop List) */}
-          <span className={cn(
-            "absolute top-3 left-3 items-center gap-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full border backdrop-blur-md transition-transform duration-300 group-hover:scale-105 shadow-xs",
-            categoryColor,
-            view === "list" ? "hidden md:flex" : "flex"
-          )}>
-            {React.createElement(icon, { size: 9, strokeWidth: 2 })}
-            {categoryLabel(pub.category)}
-          </span>
+          {view === "card" && (
+            <span className={cn(
+              "absolute top-3 left-3 flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full border backdrop-blur-md transition-transform duration-300 group-hover:scale-105 shadow-xs",
+              categoryColor
+            )}>
+              {React.createElement(icon, { size: 9, strokeWidth: 2 })}
+              {categoryLabel(pub.category)}
+            </span>
+          )}
         </motion.div>
 
+        {view === "list" && (
+          <span
+            role="img"
+            aria-label={categoryLabel(pub.category)}
+            title={categoryLabel(pub.category)}
+            className="absolute z-10 top-1.5 right-1.5 sm:top-3 sm:right-3 md:left-4 md:right-auto md:top-4 grid size-7 place-items-center rounded-full bg-white text-neutral-800 ring-1 ring-black/10 shadow-sm dark:bg-neutral-900 dark:text-neutral-100 dark:ring-white/20"
+          >
+            {React.createElement(icon, { size: 14, strokeWidth: 1.75, "aria-hidden": true })}
+          </span>
+        )}
+
         {/* Content Section */}
-        <motion.div 
-          layout 
+        <motion.div
+          layout
+          layoutDependency={layoutKey}
           className={`${
             view === "list"
-              ? "order-1 md:order-2 flex flex-col flex-1 min-w-0 justify-between md:h-full md:p-5 md:pb-2.5 lg:p-6 lg:pb-3 [transform:translateZ(0)] antialiased"
-              : "flex flex-col flex-1 p-5 pb-2.5 md:p-6 md:pb-3 justify-between min-w-0 [transform:translateZ(0)] antialiased"
+              ? "col-start-1 row-start-1 md:order-2 flex flex-col flex-1 min-w-0 justify-between md:p-5 md:pb-2.5 lg:p-6 lg:pb-3 [transform:translateZ(0)] antialiased"
+              : "flex flex-col flex-1 px-5 pt-4 pb-2.5 md:px-6 md:pt-5 md:pb-3 justify-between min-w-0 [transform:translateZ(0)] antialiased"
           }`}
         >
-          <div>
-            {/* Mobile Category Badge in List Mode */}
-            {view === "list" && (
-              <div className="flex md:hidden items-center gap-2 flex-wrap mb-1.5 sm:mb-2.5">
-                <span className={cn("inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-bold px-2 sm:px-2.5 py-0.5 rounded-full border shadow-xs", categoryColor)}>
-                  {React.createElement(icon, { size: 9, strokeWidth: 2 })}
-                  {categoryLabel(pub.category)}
-                </span>
-                {pub.tags.slice(0, 2).map((tag) => (
-                  <span key={tag} className="text-[10px] text-gray-500 bg-gray-50 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 px-2 py-0.5 rounded-full hidden xs:inline-block">#{tag}</span>
-                ))}
-              </div>
-            )}
-
+          <div className={view === "list" ? "max-md:pr-[calc(var(--thumb)+0.875rem)] max-md:min-h-[calc(var(--thumb)+0.5rem)]" : "flex flex-col"}>
             {/* Desktop Tags in List / Grid Mode */}
-            <div className={cn("gap-1.5 flex-wrap mb-2 md:mb-2.5", view === "list" ? "hidden md:flex" : "flex")}>
+            <div className={cn("gap-1.5 flex-wrap mb-2 md:mb-2.5", view === "list" ? "hidden md:flex" : "order-last flex empty:hidden md:mt-1.5")}>
               {pub.tags.slice(0, 3).map((tag) => (
-                <span key={tag} className="text-[10px] text-gray-500 bg-gray-50 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 px-2 py-0.5 rounded-full">#{tag}</span>
+                <span key={tag} className="max-w-full truncate text-[10px] text-gray-500 bg-gray-50 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700 px-2 py-0.5 rounded-full">#{tag}</span>
               ))}
             </div>
 
             <motion.h3
               layout
+              layoutDependency={layoutKey}
               layoutId={`${layoutId}-title`}
-              className={`${
+              title={pub.title}
+              style={{
+                fontFamily: "var(--font-lora), var(--font-noto-devanagari), Georgia, serif",
+              }}
+              className={cn(
+                "text-black dark:text-white [overflow-wrap:anywhere]",
                 view === "list"
-                  ? "font-serif text-base sm:text-lg md:text-xl lg:text-2xl font-bold text-black dark:text-white leading-snug md:leading-tight line-clamp-2 mb-1 sm:mb-1.5 md:mb-2 break-words"
-                  : "font-serif text-xl font-bold text-black dark:text-white leading-tight mb-2 line-clamp-2 break-words"
-              } transition-colors duration-300 group-hover:text-black dark:group-hover:text-white`}
+                  ? "line-clamp-3 md:line-clamp-2 mb-1.5 md:mb-2 text-[clamp(1.125rem,5vw,1.25rem)] md:text-[1.375rem] lg:text-2xl"
+                  : "line-clamp-3 text-[1.375rem] lg:text-2xl mb-2",
+                devanagariTitle
+                  ? "font-normal leading-[1.55]"
+                  : "font-semibold leading-[1.3] tracking-[-0.015em]"
+              )}
             >
               {pub.title}
             </motion.h3>
             <motion.p
               layout
+              layoutDependency={layoutKey}
               layoutId={`${layoutId}-desc`}
-              className="text-gray-600 dark:text-neutral-400 text-xs md:text-sm line-clamp-2 mb-2 sm:mb-3 md:mb-0 leading-relaxed"
+              className="text-gray-600 dark:text-neutral-400 text-xs md:text-sm line-clamp-2 [overflow-wrap:anywhere] mb-2 sm:mb-3 md:mb-1 leading-relaxed"
             >
-              {extractExcerpt(pub.content) || `Read the full ${categoryLabel(pub.category).toLowerCase()} by ${getAuthorDisplayName(pub)}.`}
+              {excerpt || `Read the full ${categoryLabel(pub.category).toLowerCase()} by ${getAuthorDisplayName(pub)}.`}
             </motion.p>
           </div>
           
           <motion.div
             layout
+            layoutDependency={layoutKey}
             className={cn(
-              "flex items-center justify-between gap-2 sm:gap-3 text-xs text-gray-500 font-medium tracking-wide mt-auto pt-3 md:pt-3.5 border-t border-gray-100 dark:border-white/5",
-              view === "list" && "pt-2 sm:pt-3 md:pt-2 md:border-t-0"
+              "flex flex-wrap items-center justify-between gap-x-2 gap-y-1 sm:gap-x-3 text-xs text-gray-500 font-medium tracking-wide mt-auto pt-2 md:pt-3 border-t border-gray-100 dark:border-white/5",
+              view === "list" && "pt-1.5 sm:pt-2 md:border-t-0"
             )}
           >
             <Link
@@ -770,7 +792,7 @@ function UnifiedPublicationItem({
                   e.stopPropagation();
                 }
               }}
-              className="flex items-center gap-1.5 sm:gap-2 min-w-0 z-10 cursor-pointer"
+              className="flex items-center gap-1.5 sm:gap-2 min-w-0 max-w-full basis-28 grow z-10 cursor-pointer"
             >
               <img
                 src={avatarSrc(pub.author, pub.alumniProfile, pub.authorName)}
@@ -788,14 +810,14 @@ function UnifiedPublicationItem({
               {view === "list" && (
                 <>
                   <span className="hidden md:inline-block w-1 h-1 rounded-full bg-gray-300 dark:bg-neutral-700" />
-                  <span className="hidden md:inline-block uppercase text-[10px] font-bold text-gray-400 dark:text-neutral-500">
+                  <span className="hidden md:inline-block shrink-0 uppercase text-[10px] font-bold text-gray-400 dark:text-neutral-500">
                     {pub.readingTime} min read
                   </span>
                 </>
               )}
             </Link>
 
-            <div className="flex items-center gap-2.5 sm:gap-3 ml-auto shrink-0">
+            <div className="flex flex-wrap items-center gap-x-3 ml-auto max-w-full tabular-nums tracking-normal [&>button]:min-h-8 [&>button]:min-w-6 [&>button:last-child]:justify-center">
               <LocalInteractionButton 
                 icon={Heart} 
                 count={engagement.likeCount} 
@@ -804,9 +826,9 @@ function UnifiedPublicationItem({
                 activeColor="text-red-500" 
                 onInteract={engagement.toggleLike}
               />
-              <span className="flex items-center gap-1.5 text-[10px] sm:text-[11px] text-gray-400">
-                <MessageCircle size={12} strokeWidth={1.5} />
-                <span className="font-medium text-gray-600 dark:text-neutral-300">{pub._count.comments}</span>
+              <span className="flex items-center gap-1.5 text-xs text-neutral-400 dark:text-neutral-500">
+                <MessageCircle size={14} strokeWidth={1.5} />
+                <span className="font-medium text-neutral-500 dark:text-neutral-400">{pub._count.comments}</span>
               </span>
               <LocalInteractionButton 
                 icon={Bookmark} 
@@ -855,13 +877,15 @@ function Tab({ active, onClick, icon: Icon, label }: {
 
 // ─── Wrapper for persisting state across view toggles ───────────
 
-function PublicationWrapper({
+const PublicationWrapper = React.memo(function PublicationWrapper({
+  index,
   priority,
   pub, 
   view,
   onRequireAuth
 }: { 
   pub: PublicationItem;
+  index: number;
   priority: boolean;
   view: ViewMode;
   onRequireAuth: (action: string) => void;
@@ -874,8 +898,8 @@ function PublicationWrapper({
     onRequireAuth,
   });
 
-  return <UnifiedPublicationItem priority={priority} pub={pub} engagement={engagement} view={view} />;
-}
+  return <UnifiedPublicationItem index={index} priority={priority} pub={pub} engagement={engagement} view={view} />;
+});
 
 // ─── Exported Responsive ViewToggle ─────────────────────────────────────────
 
@@ -888,6 +912,7 @@ export function ViewToggle({
   onChange: (v: ViewMode) => void;
   className?: string;
 }) {
+  const toggleId = React.useId();
   const isList = view === "list";
   const toggle = () => onChange(isList ? "card" : "list");
 
@@ -936,7 +961,7 @@ export function ViewToggle({
 
       {/* Desktop View: Full Two-Tab Pill with Icons & Labels */}
       <div className={cn("hidden md:flex p-1 bg-neutral-100 dark:bg-neutral-900 rounded-full w-fit border border-neutral-200/80 dark:border-neutral-800 gap-0.5", className)}>
-        <LayoutGroup id="collection-view-toggle-desktop">
+        <LayoutGroup id={toggleId}>
           <Tab active={view === "list"} onClick={() => onChange("list")} icon={List} label="List" />
           <Tab active={view === "card"} onClick={() => onChange("card")} icon={LayoutGrid} label="Grid" />
         </LayoutGroup>
@@ -960,14 +985,13 @@ export default function PublicationCollection({
   const [loginPromptOpen, setLoginPromptOpen] = useState(false);
   const [loginAction, setLoginAction] = useState('interact with this publication');
 
-  const handleRequireAuth = (action: string) => {
+  const handleRequireAuth = React.useCallback((action: string) => {
     setLoginAction(action);
     setLoginPromptOpen(true);
-  };
+  }, []);
 
   const view = controlledView ?? internalView;
   const setView = onViewChange ?? setInternalView;
-
   return (
     <div className="w-full font-sans">
       <div className="flex flex-col gap-6">
@@ -1013,7 +1037,7 @@ export default function PublicationCollection({
               )}
             >
               {publications.map((pub, index) => (
-                <PublicationWrapper priority={index === 0} key={pub.id} pub={pub} view={view} onRequireAuth={handleRequireAuth} />
+                <PublicationWrapper index={index} priority={index === 0} key={pub.id} pub={pub} view={view} onRequireAuth={handleRequireAuth} />
               ))}
             </motion.div>
           )}

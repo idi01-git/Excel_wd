@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useMemo, forwardRef } from 'react';
 import Link from 'next/link';
 import { Search, BookOpen, X, SlidersHorizontal, Check } from 'lucide-react';
-import { motion, AnimatePresence, useMotionValue, useSpring, useTransform, LayoutGroup } from 'motion/react';
+import { motion, AnimatePresence, useMotionValue, useReducedMotion, useSpring, useTransform, LayoutGroup } from 'motion/react';
 import SortDropdown from '@/components/SortDropdown';
 import { getResponsiveImageProps } from '@/lib/image-optimization';
 import { RevealButton } from '@/components/ui/RevealButton';
@@ -227,6 +227,31 @@ export default function LibraryCatalogPage({ initialBooks }: { initialBooks?: Bo
   const [sort, setSort] = useState('title');
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const filterTrigger = useRef<HTMLButtonElement>(null);
+  const filterPanel = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!filterOpen) return;
+
+    const dismissOutside = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node) || filterPanel.current?.contains(target) ||
+          filterTrigger.current?.contains(target)) return;
+      setFilterOpen(false);
+    };
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setFilterOpen(false);
+      filterTrigger.current?.focus({ preventScroll: true });
+    };
+
+    document.addEventListener('click', dismissOutside, true);
+    document.addEventListener('keydown', dismissOnEscape);
+    return () => {
+      document.removeEventListener('click', dismissOutside, true);
+      document.removeEventListener('keydown', dismissOnEscape);
+    };
+  }, [filterOpen]);
 
   useEffect(() => {
     if (isSearchOpen) {
@@ -346,6 +371,7 @@ export default function LibraryCatalogPage({ initialBooks }: { initialBooks?: Bo
   }, [allBooks, selectedLanguage, onlyAvailable, selectedGenre, search, sort]);
 
   const visibleBooks = displayedBooks.slice(0, displayLimit);
+  const isEmpty = !initialLoading && displayedBooks.length === 0;
   const hasMore = displayLimit < displayedBooks.length;
 
   const handleGenreClick = (genreName: string) => {
@@ -356,6 +382,7 @@ export default function LibraryCatalogPage({ initialBooks }: { initialBooks?: Bo
     }
   };
 
+  const reduceMotion = useReducedMotion();
   const activeFilterCount = (selectedLanguage !== 'ALL' ? 1 : 0) + (onlyAvailable ? 1 : 0);
   const hasActiveFilters = Boolean(search || selectedGenre || selectedLanguage !== 'ALL' || onlyAvailable);
 
@@ -368,15 +395,19 @@ export default function LibraryCatalogPage({ initialBooks }: { initialBooks?: Bo
   };
 
   return (
-    <div className="w-full max-w-7xl mx-auto pb-16 pt-6 md:pt-8 px-4 md:px-8 text-neutral-900 dark:text-neutral-100 font-sans">
+    <div className={`w-full max-w-7xl mx-auto pt-6 md:pt-8 px-4 md:px-8 text-neutral-900 dark:text-neutral-100 font-sans ${
+      isEmpty
+        ? 'flex flex-col min-h-[calc(100svh-80px)] pb-8'
+        : 'pb-16'
+    }`}>
 
       {/* ── 1. Original Banner ── */}
-      <div className="relative rounded-2xl overflow-hidden mb-8 w-full aspect-[1642/672] md:aspect-auto md:h-72 shadow-sm border border-neutral-200/60 dark:border-neutral-900">
+      <div className="relative rounded-[clamp(1.25rem,6vw,2rem)] md:rounded-[clamp(2rem,4vw,3.5rem)] [corner-shape:squircle] overflow-hidden mb-8 w-full aspect-[1642/672] md:aspect-[16/5] shadow-sm border border-neutral-200/60 dark:border-neutral-900">
         <img
           fetchPriority="high"
           src="/images/library-banner-v2.svg"
-          alt="Library Banner"
-          className="w-full h-full object-cover pointer-events-none"
+          alt="The Library — Physical Collection"
+          className="w-full h-full object-contain max-md:origin-[65%_50%] max-md:scale-[1.045] md:object-cover pointer-events-none"
         />
       </div>
 
@@ -384,7 +415,7 @@ export default function LibraryCatalogPage({ initialBooks }: { initialBooks?: Bo
       <motion.div layout transition={smoothSpring} className="flex items-center justify-between gap-2.5 sm:gap-4 py-1 mb-8">
         
         {/* Left: Morphing Search Pill */}
-        <motion.div layout transition={smoothSpring} className="flex items-center">
+        <motion.div layout transition={smoothSpring} className="flex items-center min-w-0">
           {/* Smooth Morphing Search Pill */}
           <motion.div
             layout
@@ -395,13 +426,13 @@ export default function LibraryCatalogPage({ initialBooks }: { initialBooks?: Bo
                 setTimeout(() => searchInputRef.current?.focus(), 60);
               }
             }}
-            className={`relative flex items-center h-9 rounded-full bg-neutral-100/80 hover:bg-neutral-200/60 dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-neutral-900 dark:text-white transition-colors overflow-hidden ${
+            className={`relative flex items-center min-w-0 h-9 rounded-full bg-neutral-100/80 hover:bg-neutral-200/60 dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-neutral-900 dark:text-white transition-colors overflow-hidden ${
               isSearchOpen || search
-                ? 'w-56 xs:w-64 sm:w-72 shadow-xs cursor-default'
-                : 'w-24 sm:w-26 cursor-pointer justify-center'
+                ? 'w-[16.125rem] sm:w-[20.75rem] shadow-xs cursor-default'
+                : 'w-[6.875rem] sm:w-[7.5rem] cursor-pointer justify-center'
             }`}
           >
-            <motion.div layout className="flex items-center gap-2 px-3.5 w-full">
+            <motion.div layout className="flex items-center justify-center gap-2 px-3.5 w-full min-w-0">
               <Search className="w-3.5 h-3.5 text-neutral-400 dark:text-neutral-500 shrink-0 pointer-events-none" />
               
               {!isSearchOpen && !search ? (
@@ -427,7 +458,7 @@ export default function LibraryCatalogPage({ initialBooks }: { initialBooks?: Bo
                     value={search}
                     onChange={e => setSearch(e.target.value)}
                     placeholder="Search title, author, keyword…"
-                    className="w-full bg-transparent pr-5 py-1 text-xs text-neutral-900 dark:text-white placeholder-neutral-400 dark:placeholder-neutral-500 outline-none"
+                    className="w-full min-w-0 bg-transparent pr-5 py-1 text-xs text-neutral-900 dark:text-white placeholder-neutral-400 dark:placeholder-neutral-500 outline-none"
                     onKeyDown={e => {
                       if (e.key === 'Escape') {
                         setSearch('');
@@ -454,50 +485,92 @@ export default function LibraryCatalogPage({ initialBooks }: { initialBooks?: Bo
         </motion.div>
 
         {/* Right Controls: Filter Popover + Sort Dropdown */}
-        <motion.div layout transition={smoothSpring} className="flex items-center gap-2">
+        <motion.div layout transition={smoothSpring} className="relative flex shrink-0 items-center gap-2">
           
           {/* Filter Popover Dropdown */}
-          <div className="relative">
+          <div className="sm:relative">
             <motion.button
               layout
               transition={smoothSpring}
-              onClick={() => setFilterOpen(!filterOpen)}
-              className={`flex items-center gap-1.5 h-9 rounded-full text-xs font-medium tracking-wide transition-colors cursor-pointer overflow-hidden ${
-                isSearchOpen || search ? 'px-2.5 sm:px-4' : 'px-4'
+              ref={filterTrigger}
+              onClick={() => setFilterOpen(open => !open)}
+              className={`relative flex items-center gap-1.5 h-9 rounded-full text-xs font-medium tracking-wide transition-colors cursor-pointer ${
+                isSearchOpen || search ? 'px-2.5 sm:px-4' : 'px-3 sm:px-4'
               } ${
                 activeFilterCount > 0 || filterOpen
-                  ? 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 font-semibold shadow-xs'
+                  ? 'bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 shadow-xs'
                   : 'bg-neutral-100/80 hover:bg-neutral-200/60 dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-neutral-700 dark:text-neutral-200'
               }`}
               title="Filters"
+              aria-label={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Filters'}
+              aria-expanded={filterOpen}
+              aria-controls="library-filters"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-              <motion.span layout className={isSearchOpen || search ? 'hidden sm:inline whitespace-nowrap' : 'inline whitespace-nowrap'}>
-                Filters
-              </motion.span>
-              {activeFilterCount > 0 && (
-                <motion.span layout className="w-4 h-4 rounded-full bg-emerald-500 text-[9px] font-bold text-white flex items-center justify-center tabular-nums shrink-0">
-                  {activeFilterCount}
+              <span
+                aria-hidden="true"
+                className={`relative flex h-5 items-center ${isSearchOpen || search ? 'pr-3.5 sm:pr-5' : 'pr-5'}`}
+              >
+                <motion.span
+                  className="absolute left-0"
+                  initial={false}
+                  animate={activeFilterCount
+                    ? { opacity: 0, x: -6, scale: 0.55, rotate: -35 }
+                    : { opacity: 1, x: 0, scale: 1, rotate: 0 }}
+                  transition={reduceMotion ? { duration: 0 } : {
+                    duration: activeFilterCount ? 0.18 : 0.26,
+                    delay: activeFilterCount ? 0 : 0.17,
+                    ease: "easeOut",
+                  }}
+                >
+                  <SlidersHorizontal className="size-3.5" />
                 </motion.span>
-              )}
+                <motion.span
+                  className={isSearchOpen || search ? 'hidden sm:inline' : 'inline'}
+                  initial={false}
+                  animate={{ x: activeFilterCount ? '0rem' : '1.25rem' }}
+                  transition={reduceMotion ? { duration: 0 } : {
+                    type: 'spring', stiffness: 190, damping: 21, delay: 0.07,
+                  }}
+                >
+                  Filters
+                </motion.span>
+                <span className="absolute right-0 h-5 w-3.5 overflow-hidden font-semibold tabular-nums">
+                  <AnimatePresence initial={false}>
+                    {activeFilterCount > 0 && (
+                      <motion.span
+                        key={activeFilterCount}
+                        className="absolute inset-0 grid place-items-center"
+                        initial={{ opacity: 0, y: 12, scale: 0.7 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -12, scale: 0.7, transition: { duration: reduceMotion ? 0 : 0.16 } }}
+                        transition={reduceMotion ? { duration: 0 } : {
+                          type: 'spring', stiffness: 280, damping: 20, delay: 0.18,
+                        }}
+                      >
+                        {activeFilterCount}
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                </span>
+              </span>
             </motion.button>
 
+            {filterOpen && (
+              <div aria-hidden="true" className="fixed inset-0 z-40" />
+            )}
             <AnimatePresence>
               {filterOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={() => setFilterOpen(false)}
-                  />
                   <motion.div
+                    ref={filterPanel}
+                    id="library-filters"
                     initial={{ opacity: 0, y: 8, scale: 0.96 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                    transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-                    className="absolute right-0 top-full mt-2 w-64 p-4 rounded-2xl bg-white/95 dark:bg-neutral-950/95 backdrop-blur-xl border border-neutral-200/80 dark:border-white/10 shadow-2xl z-50 space-y-4 font-sans"
+                    transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+                    className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-2rem)] p-4 rounded-2xl bg-white dark:bg-neutral-950 border border-neutral-200/80 dark:border-white/10 shadow-2xl z-50 space-y-4 font-sans"
                   >
                     {/* Popover Header */}
-                    <div className="flex items-center justify-between border-b border-neutral-100 dark:border-neutral-800 pb-2">
+                    <div className="flex items-center justify-between min-h-7 border-b border-neutral-100 dark:border-neutral-800 pb-2">
                       <span className="font-sans text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
                         Filter Catalog
                       </span>
@@ -521,7 +594,8 @@ export default function LibraryCatalogPage({ initialBooks }: { initialBooks?: Bo
                       </label>
                       <button
                         type="button"
-                        onClick={() => setOnlyAvailable(!onlyAvailable)}
+                        aria-pressed={onlyAvailable}
+                        onClick={() => setOnlyAvailable(value => !value)}
                         className={`w-full flex items-center justify-between p-2 px-3.5 rounded-full border text-xs font-medium transition-colors duration-200 cursor-pointer ${
                           onlyAvailable
                             ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-semibold'
@@ -532,10 +606,11 @@ export default function LibraryCatalogPage({ initialBooks }: { initialBooks?: Bo
                         
                         {/* Tactile Toggle Switch Pill */}
                         <div className={`w-8 h-4.5 rounded-full p-0.5 transition-colors duration-300 flex items-center ${
-                          onlyAvailable ? 'bg-emerald-600 justify-end' : 'bg-neutral-300 dark:bg-neutral-700 justify-start'
+                          onlyAvailable ? 'bg-emerald-600' : 'bg-neutral-300 dark:bg-neutral-700'
                         }`}>
                           <motion.div
-                            layout
+                            initial={false}
+                            animate={{ x: onlyAvailable ? "100%" : "0%" }}
                             transition={smoothSpring}
                             className="w-3.5 h-3.5 rounded-full bg-white shadow-xs"
                           />
@@ -548,8 +623,14 @@ export default function LibraryCatalogPage({ initialBooks }: { initialBooks?: Bo
                       <label className="text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
                         Language
                       </label>
-                      <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-neutral-100/80 dark:bg-neutral-900 border border-neutral-200/50 dark:border-neutral-800/80">
-                        <LayoutGroup id="library-filter-language">
+                      <div className="grid grid-cols-3 p-1 rounded-full bg-neutral-100/80 dark:bg-neutral-900 border border-neutral-200/50 dark:border-neutral-800/80">
+                        <motion.div
+                          aria-hidden="true"
+                          className="col-start-1 row-start-1 rounded-full bg-neutral-950 dark:bg-white shadow-xs pointer-events-none"
+                          initial={false}
+                          animate={{ x: selectedLanguage === 'ALL' ? '0%' : selectedLanguage === 'ENGLISH' ? '100%' : '200%' }}
+                          transition={smoothSpring}
+                        />
                           {[
                             { val: 'ALL', label: 'All' },
                             { val: 'ENGLISH', label: 'English' },
@@ -559,30 +640,23 @@ export default function LibraryCatalogPage({ initialBooks }: { initialBooks?: Bo
                             return (
                               <button
                                 key={tab.val}
+                                aria-pressed={active}
+                                style={{ gridColumn: tab.val === 'ALL' ? 1 : tab.val === 'ENGLISH' ? 2 : 3 }}
                                 type="button"
                                 onClick={() => setSelectedLanguage(tab.val as 'ALL' | 'ENGLISH' | 'HINDI')}
-                                className={`relative py-1.5 px-3 rounded-full text-xs font-semibold transition-colors duration-200 cursor-pointer text-center outline-none ${
+                                className={`relative row-start-1 py-1.5 px-1 rounded-full text-xs font-semibold transition-colors duration-200 cursor-pointer text-center ${
                                   active
                                     ? 'text-white dark:text-neutral-950'
                                     : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'
                                 }`}
                               >
-                                {active && (
-                                  <motion.div
-                                    layoutId="active-language-pill"
-                                    className="absolute inset-0 bg-neutral-950 dark:bg-white rounded-full shadow-xs z-0"
-                                    transition={smoothSpring}
-                                  />
-                                )}
                                 <span className="relative z-10">{tab.label}</span>
                               </button>
                             );
                           })}
-                        </LayoutGroup>
                       </div>
                     </div>
                   </motion.div>
-                </>
               )}
             </AnimatePresence>
           </div>
@@ -594,12 +668,13 @@ export default function LibraryCatalogPage({ initialBooks }: { initialBooks?: Bo
             onChange={setSort}
             onOpen={() => setFilterOpen(false)}
             compact={isSearchOpen || !!search}
+            triggerClassName="h-9 border-0 shadow-none max-sm:px-3 max-[390px]:size-9 max-[390px]:px-0 max-[390px]:[&>span]:hidden"
           />
         </motion.div>
       </motion.div>
 
       {/* ── 3. Main Body: Left Genre Sidebar + Grid ── */}
-      <div className="flex gap-8 items-start">
+      <div className="flex grow gap-8 items-start">
 
         {/* Desktop Genre Sidebar — pins just below the sticky Navbar (py-2 + h-16 + border ≈ 81px) */}
         <aside className="hidden md:flex flex-col w-48 shrink-0 sticky top-[96px] self-start">
@@ -674,7 +749,9 @@ export default function LibraryCatalogPage({ initialBooks }: { initialBooks?: Bo
         </aside>
 
         {/* Main Content Area */}
-        <div className="flex-1 min-w-0 space-y-4">
+        <div className={`flex-1 min-w-0 space-y-4 ${
+          isEmpty ? 'flex flex-col self-stretch' : ''
+        }`}>
 
           {/* Header Row above grid: Mobile genre chips slider & Live count */}
           <div className="flex items-center justify-between gap-3">
@@ -770,22 +847,25 @@ export default function LibraryCatalogPage({ initialBooks }: { initialBooks?: Bo
               )}
             </>
           ) : (
-            <div className="py-24 text-center space-y-3 bg-neutral-50/40 dark:bg-neutral-900/20 rounded-3xl border border-neutral-200/50 dark:border-neutral-850">
-              <BookOpen className="w-10 h-10 mx-auto text-neutral-300 dark:text-neutral-700" />
-              <div className="space-y-1">
-                <p className="text-sm font-medium text-neutral-600 dark:text-neutral-300">
-                  No books match your criteria
-                </p>
-                <p className="text-xs text-neutral-400 dark:text-neutral-500">
-                  Try clearing the search query or selecting a different genre or language.
+            <div className="flex grow flex-col items-center justify-center px-5 py-12 sm:px-8 sm:py-16 text-center bg-neutral-50/40 dark:bg-neutral-900/20 rounded-3xl border border-neutral-200/60 dark:border-neutral-800">
+              <BookOpen aria-hidden="true" strokeWidth={1.5} className="size-9 mb-4 text-neutral-400 dark:text-neutral-500" />
+              <div role="status" className="max-w-xs space-y-2 text-balance">
+                <h2 className="font-serif text-2xl sm:text-3xl font-bold leading-tight text-neutral-950 dark:text-white">
+                  {hasActiveFilters ? 'No matching books' : 'No books yet'}
+                </h2>
+                <p className="text-[13px] sm:text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+                  {hasActiveFilters
+                    ? 'Try a different search or change your filters.'
+                    : 'Check back soon for new additions to the library.'}
                 </p>
               </div>
               {hasActiveFilters && (
                 <button
+                  type="button"
                   onClick={handleResetFilters}
-                  className="mt-2 text-xs font-semibold px-4 py-2 bg-neutral-950 text-white dark:bg-white dark:text-neutral-950 hover:bg-neutral-800 dark:hover:bg-neutral-200 rounded-full transition shadow-sm cursor-pointer"
+                  className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-neutral-950 px-6 py-3 font-sans text-sm font-medium leading-5 text-white transition-colors hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-offset-4 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200 cursor-pointer"
                 >
-                  Reset all filters
+                  Show all books
                 </button>
               )}
             </div>
