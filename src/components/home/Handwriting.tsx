@@ -59,7 +59,7 @@ export function Handwriting({ ready, reduce }: { ready: boolean; reduce: boolean
                     style={ready ? { opacity: 1, transition: `opacity 55ms ease-out ${delay + letter.length * ms - 12}ms` } : undefined} />
                 </mask>
               )}
-              <path d={letter.path} mask={reduce ? undefined : `url(#${maskId})`} />
+              <path d={letter.path} stroke="currentColor" strokeWidth="5" strokeLinejoin="round" mask={reduce ? undefined : `url(#${maskId})`} />
             </g>
           );
         })}

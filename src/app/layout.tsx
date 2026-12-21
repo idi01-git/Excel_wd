@@ -181,7 +181,7 @@ export default function RootLayout({
           <TopProgressBar />
         </Suspense>
         <ThemeProvider
-          attribute="class"
+          attribute={["class", "data-theme"]}
           defaultTheme="light"
           enableSystem
           disableTransitionOnChange

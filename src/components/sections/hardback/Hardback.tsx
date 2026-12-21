@@ -362,6 +362,7 @@ export default function Hardback({
     if (!panel) return;
 
     if (showPanel) {
+      panel.scrollTop = 0;
       gsap.killTweensOf(panel);
       gsap.killTweensOf(panel.children);
 
@@ -592,6 +593,8 @@ export default function Hardback({
   const selectedBook: BookData = useMemo(() => {
     return books[selectedIndex] || activeBook;
   }, [books, selectedIndex, activeBook]);
+  const categoryLabel = selectedBook.categoryBadge || (selectedBook.language === 'hi' ? 'साप्ताहिक कृति · फरवरी २०२५' : 'Read of the Week · Feb 2025');
+  const hindiLabel = /[\u0900-\u097f]/.test(categoryLabel);
 
   return (
     <section
@@ -605,7 +608,7 @@ export default function Hardback({
       {/* 1. Dark Theme Reading Room Photograph (CSS dark: prevents any night flash in day mode) */}
       <div
         className={`absolute inset-0 pointer-events-none opacity-0 dark:opacity-100 ${
-          hasMounted ? 'transition-[opacity,transform] duration-600 ease-out' : ''
+          hasMounted ? 'transition-transform duration-600 ease-out' : ''
         }`}
         style={{
           backgroundImage: `url(${BG_IMAGE_DARK})`,
@@ -619,7 +622,7 @@ export default function Hardback({
       {/* 2. Light Theme Reading Room Photograph */}
       <div
         className={`absolute inset-0 pointer-events-none opacity-100 dark:opacity-0 ${
-          hasMounted ? 'transition-[opacity,transform] duration-600 ease-out' : ''
+          hasMounted ? 'transition-transform duration-600 ease-out' : ''
         }`}
         style={{
           backgroundImage: `url(${BG_IMAGE_LIGHT})`,
@@ -709,7 +712,7 @@ export default function Hardback({
 
         <div
           ref={activeLineRef}
-          className="mt-6 flex flex-col md:flex-row items-center gap-2 md:gap-3 text-[13px] md:text-[14px] font-medium shelf-subtle-reveal text-[#9a5e2c] dark:text-[#d4a25a]"
+          className="mt-6 flex flex-col md:flex-row items-center gap-1.5 md:gap-3 text-[clamp(1.125rem,4.8vw,1.375rem)] md:text-[14px] max-md:leading-snug max-md:text-balance max-md:[overflow-wrap:anywhere] font-medium shelf-subtle-reveal text-[#9a5e2c] dark:text-[#d4a25a]"
           style={{
             fontFamily:
               'var(--font-lora), var(--font-noto-devanagari), Georgia, serif',
@@ -720,7 +723,7 @@ export default function Hardback({
           <span className="hidden md:block h-px w-10 bg-current opacity-40" />
           <span className="font-semibold tracking-[0.02em]">{activeBook.title}</span>
           <span className="hidden md:inline opacity-50">·</span>
-          <span className="text-[12px] md:text-[13px] opacity-85 tracking-[0.02em]">
+          <span className="text-[clamp(0.9375rem,4vw,1.125rem)] md:text-[13px] opacity-85 tracking-[0.02em]">
             {activeBook.author}
           </span>
           <span className="hidden md:block h-px w-10 bg-current opacity-40" />
@@ -742,18 +745,24 @@ export default function Hardback({
         }}
         data-no-drag
       >
-        <div className="buy-panel-content px-2 py-2 pb-20 md:px-1 md:py-2">
+        <div className="buy-panel-content max-md:[overflow-wrap:anywhere] px-2 py-2 pb-20 md:px-1 md:py-2">
           {/* Top row: Eyebrow + Close icon */}
           <div className="flex items-center justify-between gap-4">
-            <div className="text-[10.5px] md:text-[11px] tracking-[0.24em] uppercase font-medium text-[rgba(26,19,16,0.65)] dark:text-[rgba(243,236,216,0.75)]">
-              {selectedBook.categoryBadge || (selectedBook.language === 'hi' ? 'साप्ताहिक कृति · फरवरी २०२५' : 'Read of the Week · Feb 2025')}
+            <div
+              lang={hindiLabel ? 'hi' : undefined}
+              className={hindiLabel
+                ? 'text-base md:text-[15px] leading-relaxed tracking-normal font-normal text-[#503923] dark:text-[#e9d4af]'
+                : 'text-xs md:text-[11px] tracking-[0.14em] md:tracking-[0.24em] uppercase font-medium text-[rgba(26,19,16,0.65)] dark:text-[rgba(243,236,216,0.75)]'}
+              style={hindiLabel ? { fontFamily: 'var(--font-noto-devanagari), serif' } : undefined}
+            >
+              {categoryLabel}
             </div>
             <motion.button
               onClick={closeBook}
               whileHover={{ scale: 1.15, rotate: 90 }}
               whileTap={{ scale: 0.88 }}
               transition={{ type: 'spring', stiffness: 420, damping: 18 }}
-              className="flex items-center justify-center w-9 h-9 rounded-full
+              className="flex shrink-0 items-center justify-center w-9 h-9 rounded-full
                          border border-neutral-300 dark:border-white/30
                          bg-neutral-100/90 dark:bg-white/10 backdrop-blur-sm
                          text-foreground dark:text-[#f3ecd8]
@@ -767,7 +776,7 @@ export default function Hardback({
 
           {/* Title with inline mobile publication link */}
           <h2
-            className="mt-2.5 md:mt-3.5 text-[clamp(25px,7vw,42px)] leading-[1.12] tracking-[-0.025em] font-medium text-foreground w-full line-clamp-2 md:line-clamp-none"
+            className="mt-2.5 md:mt-3.5 text-[clamp(1.875rem,8vw,2.625rem)] md:text-[42px] leading-[1.12] tracking-[-0.025em] font-medium text-foreground w-full max-md:text-balance"
             style={{
               fontFamily:
                 'var(--font-playfair), var(--font-noto-devanagari), Georgia, serif',
@@ -788,7 +797,7 @@ export default function Hardback({
 
           {/* Author */}
           <div
-            className="mt-1.5 md:mt-2 text-[clamp(14px,3.8vw,16px)] tracking-[0.02em] text-[rgba(26,19,16,0.9)] dark:text-[rgba(243,236,216,0.95)]"
+            className="mt-1.5 md:mt-2 text-[clamp(1.0625rem,4.5vw,1.25rem)] md:text-[16px] tracking-[0.02em] text-[rgba(26,19,16,0.9)] dark:text-[rgba(243,236,216,0.95)]"
             style={{
               fontFamily:
                 'var(--font-lora), var(--font-noto-devanagari), Georgia, serif',
@@ -800,7 +809,7 @@ export default function Hardback({
 
           {/* Synopsis filling available space with fluid sizing */}
           <p
-            className="mt-4 md:mt-5 w-full leading-[1.7] line-clamp-4 md:line-clamp-none text-[clamp(14px,3.8vw,16.5px)] text-[rgba(26,19,16,0.88)] dark:text-[rgba(243,236,216,0.90)]"
+            className="mt-4 md:mt-5 w-full leading-[1.7] text-[clamp(1rem,4.25vw,1.125rem)] md:text-[16.5px] text-[rgba(26,19,16,0.88)] dark:text-[rgba(243,236,216,0.90)]"
             style={{
               fontFamily:
                 'var(--font-lora), var(--font-noto-devanagari), Georgia, serif',
@@ -811,7 +820,7 @@ export default function Hardback({
 
           {/* Excerpt blockquote filling available space */}
           <blockquote
-            className="mt-4 md:mt-5 w-full pl-3.5 md:pl-4 border-l-2 border-amber-500/50 dark:border-amber-300/40 italic leading-[1.65] line-clamp-3 md:line-clamp-none text-[clamp(13px,3.5vw,15.5px)] text-[rgba(26,19,16,0.82)] dark:text-[rgba(243,236,216,0.88)]"
+            className="mt-4 md:mt-5 w-full pl-3.5 md:pl-4 border-l-2 border-amber-500/50 dark:border-amber-300/40 italic leading-[1.65] text-[clamp(1rem,4.1vw,1.125rem)] md:text-[15.5px] text-[rgba(26,19,16,0.82)] dark:text-[rgba(243,236,216,0.88)]"
             style={{
               fontFamily:
                 'var(--font-lora), var(--font-noto-devanagari), Georgia, serif',

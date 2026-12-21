@@ -150,7 +150,7 @@ export default function HomePreloader({ heroCards = [], onComplete }: HomePreloa
                 <motion.path
                   d="M 8 15 C 95 4, 210 20, 325 11 C 362 8, 392 9, 412 13"
                   stroke="currentColor"
-                  strokeWidth="1" vectorEffect="non-scaling-stroke"
+                  strokeWidth="1.35" vectorEffect="non-scaling-stroke"
                   strokeLinecap="round"
                   initial={{ pathLength: 0, opacity: 0 }}
                   animate={

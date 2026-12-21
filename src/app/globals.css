@@ -580,6 +580,10 @@ body {
 /* ==========================================================================
    View Transition Theme Toggle — Silky Smooth Circular Full-Screen Reveal
    ========================================================================== */
+html[data-theme-reveal]::view-transition {
+  pointer-events: none;
+}
+
 ::view-transition-group(root) {
   animation: none;
 }
